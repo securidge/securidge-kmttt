@@ -66,3 +66,10 @@ path = "fuzz_targets/agent_logs.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "action_normalize"
+path = "fuzz_targets/action_normalize.rs"
+test = false
+doc = false
+bench = false

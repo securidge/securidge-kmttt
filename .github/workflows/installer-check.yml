@@ -13,16 +13,17 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
         with:
+          toolchain: 1.97.0
           targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
             .
             desktop
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
       - name: build kmttt to ship next to the app
@@ -42,7 +43,7 @@ jobs:
         run: ./ci/installer-windows.ps1 -Setup (Get-Item "desktop/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe").FullName
       # 설치 확인용 빌드를 7일 동안 보관한다.
       - name: keep the installer
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: kmttt-desktop-setup
           path: desktop/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
