@@ -1123,6 +1123,10 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
     let event = s(p, "event").unwrap_or_default();
     let payload = p.get("payload").cloned().unwrap_or(Value::Null);
     // 훅은 자기 pane에 대해서만 보고할 수 있다.
+    // KMTTT_PANE 없이 온 훅: pane 밖(사람이 직접 띄운 에이전트)이면 판정하지 않고 통과.
+    if p.get("no_pane").and_then(|v| v.as_bool()) == Some(true) && conn.caller == Caller::User {
+        return Ok(json!({"decision": "allow", "reason": "outside KMttt panes"}));
+    }
     let pane = match &conn.caller {
         Caller::Pane { pane, .. } if pane != "unknown" => pane.clone(),
         Caller::User => s(p, "pane").ok_or_else(|| {

@@ -19,6 +19,35 @@ struct FgInfo {
     usage: (f32, u64, u32),
 }
 
+fn check_hooks(server: &Arc<Server>) {
+    let now = crate::hookwatch::check();
+    let prev = server
+        .st
+        .lock()
+        .map(|st| st.hooks.clone())
+        .unwrap_or_default();
+    for h in &now {
+        if let Some(p) = prev.iter().find(|p| p.agent == h.agent) {
+            if crate::hookwatch::degraded(&p.state, &h.state) {
+                server.security_event(
+                    Severity::Critical,
+                    "integration.hook_missing",
+                    "user",
+                    "",
+                    &format!("{} hooks changed: {} -> {}", h.agent, p.state, h.state),
+                );
+            }
+        }
+    }
+    let changed = prev != now;
+    if let Ok(mut st) = server.st.lock() {
+        st.hooks = now;
+    }
+    if changed {
+        server.push_snapshot(true);
+    }
+}
+
 pub async fn run(server: Arc<Server>) {
     let mut tick: u64 = 0;
     let mut iv = tokio::time::interval(Duration::from_millis(500));
@@ -30,6 +59,10 @@ pub async fn run(server: Arc<Server>) {
             flush_output(&server);
         }
         expire_approvals(&server);
+        // 1분마다(시작 직후 한 번 포함) 에이전트 훅 등록 점검.
+        if tick == 2 || tick.is_multiple_of(120) {
+            check_hooks(&server);
+        }
         if tick.is_multiple_of(10) {
             server.flush_notify_audit(false);
         }

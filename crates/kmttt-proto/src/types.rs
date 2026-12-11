@@ -294,6 +294,18 @@ pub struct ControlSnapshot {
     /// 행동 정책 엔진 상태
     #[serde(default)]
     pub action_policy: ActionPolicyStatus,
+    /// 에이전트 훅 등록 상태(1분마다 점검)
+    #[serde(default)]
+    pub hooks: Vec<AgentHookStatus>,
+}
+
+/// 에이전트 하나의 KMttt 훅 등록 상태.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct AgentHookStatus {
+    /// claude, codex
+    pub agent: String,
+    /// ok, fail_open(Claude: 훅 실패 시 도구 실행), partial, missing, absent(에이전트 설정 없음), invalid
+    pub state: String,
 }
 
 /// 행동 정책 엔진 설정 요약(화면 표시용).

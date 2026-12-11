@@ -6,6 +6,7 @@
 
 mod authz;
 mod filters;
+mod hookwatch;
 mod listener;
 mod notify_audit;
 mod panes;

@@ -1,7 +1,8 @@
 //! F5 훅 통합: 에이전트 설정에 `kmttt hook …`을 등록하고, 훅이 불리면 서버에 보고한다.
 //!
 //! - Claude Code: `~/.claude/settings.json`의 hooks(PreToolUse는 정책으로 차단 가능).
-//! - Codex CLI: `~/.codex/config.toml`의 `notify`(턴 종료 알림, 관찰 전용).
+//! - Codex CLI: `~/.codex/config.toml`의 `notify`(턴 종료 알림)와 `~/.codex/hooks.json`의
+//!   PreToolUse/PostToolUse 훅(도구 호출 판정). Codex는 새 훅을 사용자가 `/hooks`에서 신뢰해야 실행한다.
 //!
 //! - Claude Code 사용량(claude-usage): `~/.claude/settings.json`의 statusLine을 `kmttt statusline`으로.
 //!   Claude Code는 요금제 사용량(rate_limits)을 공식 상태 줄 입력으로만 내보내기 때문이다.
@@ -346,6 +347,7 @@ pub enum Reason {
     HooksMissing,
     HooksPartial,
     HooksFailOpen,
+    CodexHooksMissing,
     StatuslineMissing,
     StatuslineOther,
 }
@@ -367,6 +369,7 @@ impl Reason {
             Self::HooksMissing => "hooks_missing",
             Self::HooksPartial => "hooks_partial",
             Self::HooksFailOpen => "hooks_fail_open",
+            Self::CodexHooksMissing => "codex_hooks_missing",
             Self::StatuslineMissing => "statusline_missing",
             Self::StatuslineOther => "statusline_other",
         }
@@ -396,6 +399,9 @@ impl Reason {
             Self::HooksFailOpen => {
                 "Claude Code runs tools when the KMttt hook fails; needs Claude Code 2.1.295+ and reinstall"
             }
+            Self::CodexHooksMissing => {
+                "Codex tool hooks for KMttt are not set; run `kmttt integration install codex` again"
+            }
             Self::StatuslineMissing => "Claude Code status line is not set",
             Self::StatuslineOther => "Claude Code status line runs another program",
         }
@@ -423,7 +429,12 @@ pub fn diagnose(agent: &str) -> Result<Reason> {
         if !mentions_this_exe(&notify.argv[0]) {
             return Ok(Reason::NotifyOtherKmttt);
         }
+        let hooks_ok = std::fs::read_to_string(codex_hooks_file())
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(t.trim_start_matches('\u{feff}')).ok())
+            .is_some_and(|v| codex_hooks_ours(&v, false) == CODEX_HOOK_EVENTS.len());
         return Ok(match registered_codex_chain() {
+            Ok(_) if !hooks_ok => Reason::CodexHooksMissing,
             Ok(_) => Reason::Ok,
             Err(e) => match crate::notify_chain::problem_of(&e) {
                 Some(crate::notify_chain::ChainProblem::TargetMissing) => {
@@ -853,8 +864,9 @@ fn install_codex(replace: bool, chain: bool) -> Result<String> {
     let skill = install_skill("codex")?
         .map(|m| format!("\n{m}"))
         .unwrap_or_default();
+    let hooks = install_codex_hooks()?;
     Ok(format!(
-        "installed codex integration in {}{skill}{}",
+        "installed codex integration in {}{skill}{}{hooks}",
         f.display(),
         if chained {
             CODEX_NOTIFY_CHAINED
@@ -985,7 +997,146 @@ fn registered_codex_chain() -> Result<Option<Vec<String>>> {
     Ok(Some(argv))
 }
 
+/// Codex 도구 훅을 등록하는 이벤트.
+const CODEX_HOOK_EVENTS: &[&str] = &["PreToolUse", "PostToolUse"];
+
+/// Codex 훅 파일: config.toml 옆의 hooks.json(`CODEX_HOME` 또는 ~/.codex).
+fn codex_hooks_file() -> PathBuf {
+    codex_config().with_file_name("hooks.json")
+}
+
+/// Codex 훅 제한 시간: KMttt 승인 대기 시간 + 30초. 그보다 짧으면 승인 전에 Codex가 훅을 끊는다.
+fn codex_hook_timeout() -> u64 {
+    kmttt_policy::PolicyConfig::load(&kmttt_core::paths::policy_file())
+        .map(|p| p.defaults.ask_timeout_secs)
+        .unwrap_or(120)
+        .saturating_add(30)
+}
+
+fn codex_hook_command(ev: &str) -> String {
+    format!("\"{}\" hook codex {ev}", exe())
+}
+
+/// hooks.json에 KMttt 훅이 걸린 이벤트 수.
+fn codex_hooks_ours(v: &Value, only_this_exe: bool) -> usize {
+    CODEX_HOOK_EVENTS
+        .iter()
+        .filter(|ev| {
+            v["hooks"][**ev].as_array().is_some_and(|groups| {
+                groups.iter().any(|g| {
+                    g["hooks"].as_array().is_some_and(|hs| {
+                        hs.iter().any(|h| {
+                            h["command"].as_str().is_some_and(|c| {
+                                is_ours(c, "codex") && (!only_this_exe || mentions_this_exe(c))
+                            })
+                        })
+                    })
+                })
+            })
+        })
+        .count()
+}
+
+/// Codex hooks.json에 PreToolUse/PostToolUse 훅을 넣는다. 다른 훅은 그대로 둔다.
+fn install_codex_hooks() -> Result<String> {
+    let f = codex_hooks_file();
+    if let Some(d) = f.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let text = std::fs::read_to_string(&f).unwrap_or_else(|_| "{}".into());
+    let mut v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .with_context(|| format!("{} is not valid JSON", f.display()))?;
+    if !v.is_object() {
+        bail!("{} is not a JSON object", f.display());
+    }
+    let bak = backup(&f)?;
+    let timeout = codex_hook_timeout();
+    let hooks = v
+        .as_object_mut()
+        .expect("object")
+        .entry("hooks")
+        .or_insert_with(|| json!({}));
+    for ev in CODEX_HOOK_EVENTS {
+        let arr = hooks
+            .as_object_mut()
+            .ok_or_else(|| anyhow::anyhow!("hooks is not an object"))?
+            .entry(*ev)
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| anyhow::anyhow!("hooks.{ev} is not an array"))?;
+        // 예전에 넣은 KMttt 항목은 지우고 새로 넣는다(제한 시간·경로 갱신).
+        for g in arr.iter_mut() {
+            if let Some(hs) = g.get_mut("hooks").and_then(|h| h.as_array_mut()) {
+                hs.retain(|h| !h["command"].as_str().is_some_and(|c| is_ours(c, "codex")));
+            }
+        }
+        arr.retain(|g| g["hooks"].as_array().is_none_or(|h| !h.is_empty()));
+        let cmd = codex_hook_command(ev);
+        let t = if *ev == "PreToolUse" { timeout } else { 30 };
+        arr.push(json!({"hooks": [{
+            "type": "command",
+            "command": cmd,
+            "commandWindows": cmd,
+            "timeout": t,
+            "statusMessage": "KMttt action policy",
+        }]}));
+    }
+    std::fs::write(&f, serde_json::to_string_pretty(&v)? + "\n")?;
+    Ok(format!(
+        "\nCodex tool hooks added to {}{}. Codex runs new hooks only after you trust them: start Codex and open /hooks to review and trust the KMttt hooks.",
+        f.display(),
+        bak.map(|b| format!(" (backup: {})", b.display()))
+            .unwrap_or_default()
+    ))
+}
+
+/// Codex hooks.json에서 KMttt 훅만 지운다. 지운 게 있으면 true.
+fn uninstall_codex_hooks(only_this_exe: bool) -> Result<bool> {
+    let f = codex_hooks_file();
+    let Ok(text) = std::fs::read_to_string(&f) else {
+        return Ok(false);
+    };
+    let Ok(mut v) = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) else {
+        return Ok(false);
+    };
+    if codex_hooks_ours(&v, only_this_exe) == 0 {
+        return Ok(false);
+    }
+    if let Some(h) = v.get_mut("hooks").and_then(|h| h.as_object_mut()) {
+        for (_, groups) in h.iter_mut() {
+            if let Some(arr) = groups.as_array_mut() {
+                for g in arr.iter_mut() {
+                    if let Some(hs) = g.get_mut("hooks").and_then(|h| h.as_array_mut()) {
+                        hs.retain(|x| {
+                            !x["command"].as_str().is_some_and(|c| {
+                                is_ours(c, "codex") && (!only_this_exe || mentions_this_exe(c))
+                            })
+                        });
+                    }
+                }
+                arr.retain(|g| g["hooks"].as_array().is_none_or(|h| !h.is_empty()));
+            }
+        }
+        h.retain(|_, groups| groups.as_array().is_none_or(|a| !a.is_empty()));
+    }
+    std::fs::write(&f, serde_json::to_string_pretty(&v)? + "\n")?;
+    Ok(true)
+}
+
 fn uninstall_codex(f: &std::path::Path, text: &str, only_this_exe: bool) -> Result<String> {
+    let hooks_removed = uninstall_codex_hooks(only_this_exe)?;
+    let hooks_note = if hooks_removed {
+        format!(
+            "\nremoved KMttt hooks from {}",
+            codex_hooks_file().display()
+        )
+    } else {
+        String::new()
+    };
+    uninstall_codex_notify(f, text, only_this_exe).map(|m| format!("{m}{hooks_note}"))
+}
+
+fn uninstall_codex_notify(f: &std::path::Path, text: &str, only_this_exe: bool) -> Result<String> {
     let candidates = match parse_codex_notify(text) {
         Ok(n) => n.into_iter().collect(),
         Err(_) => codex_notify_lines(text),
@@ -1263,11 +1414,66 @@ fn pipe_busy(e: &anyhow::Error) -> bool {
         })
 }
 
-async fn hook_report(agent: &str, event: &str, arg_payload: Option<String>) -> Result<i32> {
-    // KMttt pane 밖에서 돈 에이전트는 그냥 통과시킨다.
-    let Ok(_pane) = std::env::var("KMTTT_PANE") else {
+async fn hook_report_without_pane(
+    agent: &str,
+    event: &str,
+    arg_payload: Option<String>,
+) -> Result<i32> {
+    if event != "PreToolUse" {
+        return Ok(0);
+    }
+    let session = std::env::var("KMTTT_SESSION")
+        .or_else(|_| std::env::var("KMTTT_SESSION_NAME"))
+        .unwrap_or_else(|_| "default".into());
+    let conn = tokio::time::timeout(
+        Duration::from_millis(500),
+        RpcClient::connect_local(&session),
+    )
+    .await;
+    let Ok(Ok((client, _))) = conn else {
         return Ok(0);
     };
+    let payload = read_hook_payload(arg_payload);
+    let r = client
+        .call_timeout(
+            "hook.event",
+            json!({"agent": agent, "event": event, "payload": payload, "no_pane": true}),
+            Duration::from_secs(290),
+        )
+        .await;
+    match r {
+        Ok(v) if v["decision"] == "deny" => {
+            eprintln!(
+                "Blocked by Securidge KMttt policy: {}",
+                v["reason"].as_str().unwrap_or("denied")
+            );
+            Ok(2)
+        }
+        _ => Ok(0),
+    }
+}
+
+fn read_hook_payload(arg_payload: Option<String>) -> Value {
+    match arg_payload {
+        Some(p) => serde_json::from_str(p.trim_start_matches('\u{feff}')).unwrap_or(Value::Null),
+        None => {
+            let mut buf = String::new();
+            let _ = std::io::stdin()
+                .take(4 * 1024 * 1024)
+                .read_to_string(&mut buf);
+            // Windows PowerShell 5.1은 파이프로 넘길 때 UTF-8 BOM을 붙이기도 한다.
+            serde_json::from_str(buf.trim_start_matches('\u{feff}')).unwrap_or(Value::Null)
+        }
+    }
+}
+
+async fn hook_report(agent: &str, event: &str, arg_payload: Option<String>) -> Result<i32> {
+    // KMTTT_PANE이 없으면 pane 밖일 수도, pane 안에서 환경 변수를 지운 것일 수도 있다.
+    // 서버는 소켓 상대 프로세스 계보로 pane을 알아보므로, 서버가 있으면 물어본다(P4).
+    // 서버가 없거나 응답이 없으면 pane 밖으로 보고 통과시킨다.
+    if std::env::var_os("KMTTT_PANE").is_none() {
+        return hook_report_without_pane(agent, event, arg_payload).await;
+    }
     // pane이 넣어 주는 KMTTT_SESSION이 우선, 없으면 CLI와 같은 KMTTT_SESSION_NAME.
     let session = std::env::var("KMTTT_SESSION")
         .or_else(|_| std::env::var("KMTTT_SESSION_NAME"))

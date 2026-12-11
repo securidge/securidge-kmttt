@@ -123,6 +123,8 @@ pub struct State {
     pub blocked_today: u64,
     /// 관찰 모드에서 차단 예정이었던 호출 수(오늘)
     pub would_block_today: u64,
+    /// 마지막 훅 등록 점검 결과
+    pub hooks: Vec<AgentHookStatus>,
     /// pane별 아직 기록하지 않은 출력(바이트 수, 텍스트)
     pub out_acc: HashMap<String, (u64, String)>,
     /// 서버가 실행한 플러그인 프로세스 → 플러그인 이름

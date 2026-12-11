@@ -519,6 +519,7 @@ impl Server {
             version: kmttt_core::VERSION.into(),
             would_block_today: st.would_block_today,
             action_policy: self.action_policy_status(),
+            hooks: st.hooks.clone(),
         }
     }
 
