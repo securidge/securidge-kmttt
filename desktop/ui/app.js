@@ -455,6 +455,8 @@
       const st = await invoke("settings_read");
       S.policy = st.policy;
       S.config = st.config;
+      // 서버가 보내는 알림 문구도 화면 언어를 따르도록 맞춘다.
+      if (S.config && S.config.language && S.config.language !== S.lang) syncLang();
     } catch (_) {
       /* 화면 안내에만 쓰므로 실패해도 넘어간다 */
     }
@@ -894,14 +896,14 @@
       if (p.learning) badge.append(h("span", { class: "chip warn", title: t("lp.intro"), text: t("lp.chip.learning") }));
       else if (p.project_profile) badge.append(h("span", { class: "chip", title: t("lp.version", { v: p.project_profile }), text: "v" + p.project_profile }));
       if (p.agent.kind === "claude" || p.agent.kind === "codex") {
-        badge.append(h("button", { class: "chip chip-btn ph-acc", type: "button", title: t("acc.chip.h"), onclick: stop(() => dlgPaneAccount(p)) }, "👤 " + accName(p.account)));
+        badge.append(h("button", { class: "chip chip-btn ph-acc", type: "button", title: accName(p.account) + " · " + t("acc.chip.h"), onclick: stop(() => dlgPaneAccount(p)) }, p.account ? "👤 " + p.account : "👤"));
       }
       const ps = p.program_status;
       if (ps && ps.state === "blocked" && ps.kind === "auth") {
         badge.append(h("button", { class: "chip chip-btn bad", type: "button", title: t("ps.auth.h"), onclick: stop(() => dlgPaneAccount(p)) }, t("ps.auth")));
-      } else if (ps && (ps.progress != null || ps.msg)) {
+      } else if (ps && (ps.progress != null || ps.msg || ps.title)) {
         const pct = ps.progress != null && ps.progress >= 0 ? ps.progress + "%" : "";
-        badge.append(h("span", { class: "chip ph-ps", title: t("ps.h") + (ps.title ? "\n" + ps.title : "") + (ps.msg ? "\n" + ps.msg : ""), text: "▶ " + (pct || oneLine(ps.msg || "", 24)) }));
+        if (pct || ps.msg || ps.title) badge.append(h("span", { class: "chip ph-ps", title: t("ps.h") + (ps.title ? "\n" + ps.title : "") + (ps.msg ? "\n" + ps.msg : ""), text: "▶ " + (pct || oneLine(ps.msg || ps.title || "", 24)) }));
       }
       const cfs = paneConflicts(p.id);
       if (cfs.length) badge.append(h("button", { class: "chip chip-btn warn", type: "button", title: cfs.map((c) => c.file).join("\n"), onclick: stop(() => setView("control")) }, t("cf.chip", { n: cfs.length })));
@@ -1236,7 +1238,12 @@
     S.prefs.lang = l;
     savePrefs();
     document.documentElement.lang = l;
+    syncLang();
     renderAll();
+  }
+  function syncLang() {
+    if (S.config) S.config.language = S.lang;
+    invoke("settings_save", { file: "config", changes: [{ path: ["language"], value: S.lang }] }).catch(() => {});
   }
 
   // ───────────── 사이드바·탭·상태 표시 ─────────────
@@ -1527,7 +1534,7 @@
         band.append(
           h("b", { class: "band-cd", "data-exp": a.expires_ms, text: "⏱ " + t("alert.approval_left", { s: left }) }),
           h("button", { class: "btn small primary", type: "button", title: t("alert.allow_key"), onclick: (ev) => decideApproval(ev, a, true) }, t("ap.allow"), h("kbd", { text: "Alt+Y" })),
-          a.session_ok ? h("button", { class: "btn small", type: "button", title: t("ap.session.h"), onclick: (ev) => decideApproval(ev, a, true, true) }, t("ap.session"), h("kbd", { text: "Alt+Shift+Y" })) : null,
+          ...(a.session_ok ? [h("button", { class: "btn small", type: "button", title: t("ap.session.h"), onclick: (ev) => decideApproval(ev, a, true, true) }, t("ap.session"), h("kbd", { text: "Alt+Shift+Y" }))] : []),
           h("button", { class: "btn small", type: "button", title: t("alert.deny_key"), onclick: (ev) => decideApproval(ev, a, false) }, t("ap.deny"), h("kbd", { text: "Alt+N" })),
           h("button", { class: "btn small ghost", type: "button", onclick: () => setView("approvals") }, t("alert.details")),
         );
@@ -1583,6 +1590,9 @@
     ["verify", "verify"],
     ["copy", null],
     ["usage", "usage_connect"],
+    ["account", null],
+    ["baton", null],
+    ["conflict", null],
   ];
   function currentTip() {
     if (!S.connected) return null;
@@ -2175,7 +2185,7 @@
           { class: "kb-card warn" },
           h("div", { class: "kb-t", text: t("cf.title", { f: cf.file }) }),
           h("div", { class: "muted tiny", text: cf.repo + " · " + (cf.kind === "same_worktree" ? t("cf.same") : t("cf.worktrees", { w: (cf.worktrees || []).join(", ") })) }),
-          h("div", { class: "row" }, (cf.panes || []).map((id) => h("button", { class: "mini", type: "button", onclick: () => goPane(id) }, describePane(id)))),
+          h("div", { class: "row wrap" }, (cf.panes || []).map((id) => { const pi = paneInfo(id); return h("button", { class: "mini", type: "button", title: describePane(id), onclick: () => goPane(id) }, pi ? agentLabel(pi) : id); })),
         ),
       );
     }
@@ -3879,7 +3889,6 @@
       // 단계별 적용
       if (i === 1 && lang !== S.lang) {
         setLang(lang);
-        invoke("settings_save", { file: "config", changes: [{ path: ["language"], value: lang }] }).catch(() => {});
       }
       if (i === 2 && prof !== defaultProfile()) {
         try {

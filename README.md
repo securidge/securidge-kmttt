@@ -34,7 +34,7 @@ If KMttt helps you, consider [sponsoring its development](https://github.com/spo
 
 ## Install
 
-Download a signed binary for Windows, macOS or Linux from [Releases](https://github.com/securidge/securidge-kmttt/releases) (see [Verifying a download](#verifying-a-download)), or build from source (Rust 1.97 or newer):
+Download a binary for Windows, macOS or Linux from [Releases](https://github.com/securidge/securidge-kmttt/releases). The executables are not OS code-signed (no Windows Authenticode, no Apple Developer ID); you check that a file is genuine with its minisign signature and SLSA build provenance ([Verifying a download](#verifying-a-download)). For the OS warning on first launch, see [First-launch warnings](#first-launch-warnings). You can also build from source (Rust 1.97 or newer):
 
 ```sh
 git clone https://github.com/securidge/securidge-kmttt
@@ -49,9 +49,13 @@ If you would rather click than learn key bindings, use **KMttt Desktop**. It is 
 
 **→ Full instructions: [KMttt Desktop user guide](docs/USER_GUIDE.md)** (install, tour, approvals, AI usage, settings, shortcuts, glossary, troubleshooting, uninstall)
 
-![KMttt Desktop main window](docs/images/desktop/main.png)
+![KMttt Desktop main window: workspace list, AI usage, three agent panes and the approval banner](docs/images/desktop/main.png)
 
-- **Install**: from Releases, get `kmttt-desktop-windows-x86_64-setup.exe`. It ships with `kmttt.exe`. The installer opens with a **personal, non-commercial project notice** and installs for your account only (no admin rights). Linux: `.deb`; macOS: `.app.zip`.
+Each pane header shows the agent state plus its protection status (Protection: full, partial or none), account (👤), the progress the agent reports (▶), and file conflicts with other agents (⚠). The **Control center** tab shows the agent work board and the security board on one screen.
+
+![Control center tab: agent work and team task board, security board, and a card per pane](docs/images/desktop/overview.png)
+
+- **Install**: from Releases, get `kmttt-desktop-windows-x86_64-setup.exe`. It ships with `kmttt.exe`. The installer opens with a **personal, non-commercial project notice** and installs for your account only (no admin rights). Linux: `.deb`; macOS (Apple Silicon): `.app.zip`. For SmartScreen or Gatekeeper warnings on first launch, see [below](#first-launch-warnings).
 - **First run** walks you through four steps (language → isolation level → project folder → first AI agent).
 - **AI usage**: the bottom-left panel shows how much Claude Code and Codex usage is **left (%) and a reset countdown** ("Resets in 4h 30m"). Claude needs a one-time [Connect] and works on Pro/Max plans only ([guide section 7](docs/USER_GUIDE.md#7-ai-usage-what-is-left-and-when-it-resets)).
 - **Help**: `F1` or [? Guide] has getting started, how-tos, shortcuts, a glossary, and about/uninstall. The 💡 line tells you what to do next.
@@ -65,6 +69,8 @@ If you would rather click than learn key bindings, use **KMttt Desktop**. It is 
 | Split and resize | [Split left/right] / [Split top/bottom], drag the line between panes |
 | Answer an approval | [Allow once] / [Allow for this session] / [Deny] on the approval banner ([Details] to read more) |
 | See every agent | [Control center] tab |
+| Use a different account per pane | [👤 Accounts] in AI usage → add a profile → pick it in [Launch agent] |
+| Hand off work when a limit runs low | [Hand off] in AI usage → review the summary → confirm |
 | Change the security policy or isolation | [⚙ Settings] → [Security policy] / [Isolation] → [Save] (changes that weaken security ask again) |
 | Copy and paste | Drag to select → `Ctrl+Shift+C` / `Ctrl+Shift+V` (also `Ctrl+V` on Windows), or right-click |
 
@@ -166,12 +172,32 @@ sha256sum -c --ignore-missing SHA256SUMS.txt
 
 On Windows: `Get-FileHash <file>` and compare with the line in `SHA256SUMS.txt`. `kmttt update` performs the same check by itself and refuses to install a file whose signature or hash does not match.
 
+With the GitHub CLI you can also check that a file was built by this repository's release workflow (SLSA build provenance):
+
+```sh
+gh attestation verify kmttt-linux-x86_64 --repo securidge/securidge-kmttt
+```
+
+### First-launch warnings
+
+KMttt executables are not OS code-signed, so the OS may warn the first time you run one. Verify the file as shown above first.
+
+- **Windows (SmartScreen)**: in "Windows protected your PC", choose More info → Run anyway.
+- **macOS 15 Sequoia or later (Gatekeeper)**: open the app once, choose Done on the warning, then go to System Settings → Privacy & Security, click Open Anyway near the bottom and enter your password. Since macOS 15, Control-click → Open no longer bypasses the warning ([Apple developer news](https://developer.apple.com/news/?id=saqachfa)).
+- **macOS 14 or earlier**: Control-click (right-click) the app in Finder → Open.
+- **macOS command-line tool**: for a file you have verified, clear the quarantine flag and make it executable:
+
+```sh
+xattr -d com.apple.quarantine kmttt-macos-aarch64
+chmod +x kmttt-macos-aarch64
+```
+
 ## Code signing policy
 
 - **Build**: every release file is built from the source in this repository by GitHub Actions (`.github/workflows/release.yml`).
 - **minisign**: `SHA256SUMS.txt`, which lists the hash of every release file, is signed with the project's minisign key ([Verifying a download](#verifying-a-download)).
 - **Build provenance**: release files carry SLSA build provenance attestations from GitHub Actions. Check one with `gh attestation verify <file> --repo securidge/securidge-kmttt`.
-- **No code signing certificate**: Windows and macOS files are not signed with a code signing certificate, so Windows SmartScreen and macOS Gatekeeper may warn on first launch. Verify the file with `SHA256SUMS.txt` and its minisign signature before running it.
+- **No OS code signing**: Windows files are not signed with an Authenticode certificate, and macOS files are not signed or notarized with an Apple Developer ID. Windows SmartScreen and macOS Gatekeeper may warn on first launch ([First-launch warnings](#first-launch-warnings)). Verify the file with `SHA256SUMS.txt`, its minisign signature and the build provenance before running it.
 - **Roles**: Committer, reviewer and release approver — [Kwangmo Kim (@kkmkkmzz)](https://github.com/kkmkkmzz).
 - **Privacy policy**: This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. There is no telemetry. The only features that use the network are ones you run or turn on yourself (`kmttt update`, plugin install, SSH remotes, the local web console, and the decision webhook, which is off by default). The AI agents you run inside KMttt (Claude Code, Codex, …) are separate programs with their own privacy policies.
 - **Uninstall**: see [section 13 of the user guide](docs/USER_GUIDE.md#13-uninstall).

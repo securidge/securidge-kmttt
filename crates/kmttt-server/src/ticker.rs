@@ -64,9 +64,42 @@ fn check_hooks(server: &Arc<Server>) {
             }
         }
     }
-    let changed = prev != now;
+    let mut changed = prev != now;
+    // 계정 프로필 창은 그 프로필 폴더의 훅 등록을 다시 읽는다(시작 뒤 다시 설치한 경우).
+    let accts: Vec<(String, String, String)> = server
+        .st
+        .lock()
+        .map(|st| {
+            st.panes
+                .iter()
+                .filter_map(|(id, p)| {
+                    let (name, _) = p.account.as_ref()?;
+                    Some((id.clone(), p.agent.as_ref()?.kind.clone(), name.clone()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let fresh: Vec<(String, String)> = accts
+        .into_iter()
+        .filter_map(|(id, kind, name)| {
+            let a = crate::accounts::Account {
+                name,
+                agent: kind.clone(),
+            };
+            let d = crate::accounts::dir_of(&a)?;
+            Some((id, crate::hookwatch::state_in_dir(&kind, &d).to_string()))
+        })
+        .collect();
     if let Ok(mut st) = server.st.lock() {
         st.hooks = now;
+        for (id, state) in fresh {
+            if let Some(acc) = st.panes.get_mut(&id).and_then(|p| p.account.as_mut()) {
+                if acc.1 != state {
+                    acc.1 = state;
+                    changed = true;
+                }
+            }
+        }
     }
     if changed {
         server.push_snapshot(true);

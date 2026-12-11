@@ -503,3 +503,13 @@ button.kb-card { cursor: pointer; }
 .us-tools { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
 .acc-row { gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .ok-text { color: var(--ok); }
+#alerts, #alerts .band { min-width: 0; }
+/* 창 머리: 에이전트 이름은 줄이지 않고, 종류·표시 칩이 먼저 줄어든다. */
+.pane-head .ph-name { flex-shrink: 0; max-width: 45%; }
+.pane-head .ph-kind { flex-shrink: 3; min-width: 0; }
+.pane-head .chip { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lane-row > * { white-space: nowrap; flex-shrink: 0; }
+.lane-row > .ell { flex-shrink: 1; }
+.row.wrap { flex-wrap: wrap; gap: 4px; }
+.pane-head .ph-ps, .pane-head .ph-st { flex-shrink: 0; }
+.pane-head .ph-kind { flex-shrink: 8; }

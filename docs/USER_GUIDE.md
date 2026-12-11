@@ -31,11 +31,14 @@ Download the file for your computer from [Releases](https://github.com/securidge
 | --- | --- | --- |
 | Windows (recommended) | `kmttt-desktop-windows-x86_64-setup.exe` | Double-click → read the notice (personal, non-commercial project) and accept → Next → Install → Finish. No administrator rights needed (installs for your account only). |
 | Linux | `kmttt-desktop-linux-x86_64.deb` | `sudo apt install ./kmttt-desktop-linux-x86_64.deb` |
-| macOS (Apple Silicon) | `kmttt-desktop-macos-aarch64.app.zip` | Unzip, move to Applications, then right-click → Open the first time. |
+| macOS (Apple Silicon) | `kmttt-desktop-macos-aarch64.app.zip` | Unzip and move to Applications. For the warning on first open, see the macOS item below. |
 
-- **Windows SmartScreen prompt**: Windows may ask for confirmation the first time you run a newly published program. Choose More info → Run anyway. You can verify the file first as shown below.
+- **About code signing**: KMttt executables are not OS code-signed (no Windows Authenticode, no Apple Developer ID signing or notarization), so Windows or macOS may warn on first launch. You check that a file is genuine with the minisign signature and build provenance below.
+- **Windows SmartScreen prompt**: choose More info → Run anyway. You can verify the file first as shown below.
+- **macOS "cannot be opened" warning (Gatekeeper)**: on macOS 15 Sequoia or later, open the app once, choose Done on the warning, then go to System Settings → Privacy & Security, click Open Anyway near the bottom and enter your password. Since macOS 15, Control-click → Open no longer bypasses the warning ([Apple developer news](https://developer.apple.com/news/?id=saqachfa)). On macOS 14 or earlier, Control-click (right-click) the app in Finder → Open. For the command-line tool (`kmttt-macos-*`), run `xattr -d com.apple.quarantine <file>` and `chmod +x <file>` on a file you have verified.
 - **Verify a download (optional)**: `SHA256SUMS.txt` (the hash of every file) and its signature `SHA256SUMS.txt.minisig` are on the release page.
   Check the list with `minisign -Vm SHA256SUMS.txt -P RWSsN6lcjx/Hn8RG/c/tAQnOC1Xk3A2fOCuRT5mhX7LwEZzT9nYuU80E`, then compare the file hash with `Get-FileHash <file>` (Windows) or `sha256sum -c --ignore-missing SHA256SUMS.txt`.
+  With the GitHub CLI, `gh attestation verify <file> --repo securidge/securidge-kmttt` also checks that the file was built by this repository's release workflow (SLSA build provenance).
 - **Command-line tool only**: download the one `kmttt-<os>-<cpu>` file. KMttt Desktop already includes it.
 - Installing adds `KMttt Desktop` (the window app) and `kmttt` (the server and command-line tool), plus a **KMttt Desktop** shortcut on the desktop and in the Start menu.
 - To upgrade, run the new installer. If a KMttt server is running it asks first, because the server and open terminals will be stopped.
@@ -53,7 +56,7 @@ Double-click **KMttt Desktop**. The server starts by itself and a four-step setu
 
 ## 3. A tour of the window
 
-![Main window](images/desktop/main.png)
+![Main window: workspace list, AI usage, three agent panes and the approval banner](images/desktop/main.png)
 
 | Where | Name | What it does |
 | --- | --- | --- |
@@ -65,7 +68,7 @@ Double-click **KMttt Desktop**. The server starts by itself and a four-step setu
 | Bottom left | AI usage | How much Claude and Codex usage is left and **when it resets**, with [Show current token usage] below ([section 7](#7-ai-usage-what-is-left-and-when-it-resets)). Collapse the sidebar with « or Ctrl+B. |
 | Center | View tabs | Terminal · Control center · Approvals · Audit log |
 | Above the panes | Tabs and pane info | The workspace's tabs, the selected pane's program and isolation level, pane buttons (split, enlarge, close) |
-| Top of each pane | Pane title row | Name, kind and state of the pane, with split, enlarge and close buttons. The server leaves one row for it so it never covers terminal text. |
+| Top of each pane | Pane title row | Name, kind and state of the pane, its protection status (**Protection: full, partial or none**; click for the reasons), account (👤), progress reported by the agent (▶), file conflicts (⚠ Conflict), and split, enlarge and close buttons. The server leaves one row for it so it never covers terminal text. |
 | Bottom | Status bar | Left: credit (Kwangmo Kim · non-commercial personal project). Middle: how many agents are working, waiting for you and idle (click to go there). Right: connection, isolation level, version |
 
 Press **[? Guide]** (F1) for getting started, how-tos, shortcuts, a glossary, and about/uninstall. If you know what you want to do but not where it is, press **[Command palette]** (Ctrl+Shift+P) and type "split", "approve", "usage", …
@@ -135,6 +138,8 @@ Each pane can run Claude Code or Codex under its own account.
 3. The pane header shows the account (for example `👤 work`). Click it to see whether it is signed in, and to **Sign in** or **Sign out**. For Claude Code this sends `/login` or `/logout` to the agent. Codex cannot switch accounts while running: exit Codex first, and KMttt runs `codex login` or `codex logout` at the shell prompt.
 
 Accounts change only when you choose. KMttt never switches accounts by itself, for example to get around a usage limit. [Remove from list] keeps the profile's folder and sign-in data.
+
+![The account dialog, opened from the account (👤 work) in a pane header](images/desktop/account.png)
 
 ## 6. Answering approval requests
 
@@ -220,6 +225,8 @@ When a Claude Code or Codex usage limit drops to the handoff threshold (10% by d
 2. KMttt drafts a **work summary**: folder, branch, changed files, recent tool calls, open team tasks and the last lines of the terminal. Secrets are masked. Edit it as you like.
 3. Click **[Confirm and hand off]**. The summary is sent to the receiving agent as a prompt. The audit log records the handoff (which panes, how long) but not the text.
 
+![Hand off work: from pane, to pane and the editable work summary](images/desktop/baton.png)
+
 ## 8. Control center and audit log
 
 **Control center** (Ctrl+Shift+O) opens with two boards side by side, and below them every pane as a card (agents waiting for input first) with state, isolation level, CPU and memory, blocked calls, the last line, and [Show pane] / [Send prompt].
@@ -232,7 +239,7 @@ When a Claude Code or Codex usage limit drops to the handoff threshold (10% by d
 
 **Status reported by the agent (OSC 7501).** An agent that supports the OSC 7501 program status sequence can tell KMttt directly that it is working, waiting, done or failed, with progress and a short message. KMttt prefers this over reading the screen, shows the progress in the pane header, and answers the sequence's feature query so the agent knows it is understood. A "sign-in needed" report puts a **Sign-in needed** button in the pane header that opens the account dialog.
 
-![Control center](images/desktop/overview.png)
+![Control center tab: agent work and team task board, security board, and a card per pane](images/desktop/overview.png)
 
 **Audit log** lists denied requests, suspicious instructions (prompt-injection patterns) and other security events. [Verify audit log integrity] verifies the log's hash chain and signatures.
 
@@ -288,6 +295,8 @@ The Agent Action Policy Engine checks each tool call that Claude Code or Codex r
 - Approval dialogs show what the engine saw: capabilities, matched rules, score and session state.
 - Codex: KMttt registers its hooks in `hooks.json`. Codex runs new hooks only after you trust them once with `/hooks` in Codex.
 
+![Settings — Action policy: mode, strictness, block threshold and project learning](images/desktop/settings-action.png)
+
 **Learning mode.** Turn learning on for a project in the Action policy tab. KMttt collects the hosts, home-folder write paths and recurring rule hits that agents need in normal work there, and proposes items seen in at least two sessions. You choose which items to apply; each apply creates a new profile version (v1, v2, …) that you can roll back. Secret files and the self-protection rule can never become exceptions. The same commands exist on the command line: `kmttt policy profile list|learn|propose|apply|rollback`.
 
 **Agent configuration check.** KMttt keeps hashes of Claude Code and Codex settings, skills, MCP server settings and account profile folders, and tells you when they change or contain risky settings (hooks disabled, permission prompts skipped, full access without approval, MCP packages without a pinned version). Review and accept the new state from the chip in the Control center header, or with `kmttt policy posture --accept`. The first check takes the current state as the baseline.
@@ -331,6 +340,7 @@ On macOS use ⌘ instead of Ctrl.
 | "Could not connect to the KMttt server" | Press [Start server]. If that fails, check that `kmttt.exe` is in the same folder as KMttt Desktop (portable). Log: `%LOCALAPPDATA%\Securidge\kmttt\kmttt-server.log` |
 | "The connection was refused by the security rules" | The app was started inside an agent's pane or by an automation tool. Start it yourself from the desktop or Start menu. This is intended. |
 | SmartScreen warning | More info → Run anyway. See [Install](#1-install) to verify the file. |
+| macOS "cannot be opened" warning | System Settings → Privacy & Security → Open Anyway (macOS 15 or later). See [Install](#1-install). |
 | AI usage is empty | Claude: did you Connect, are you on Pro/Max, has Claude Code answered once since? Codex: use it once, then press ↻. |
 | Numbers look old | They are from the last response; check "updated … ago". |
 | Terminal size looks wrong | With the terminal UI (`kmttt`) open at the same time, the last client to send a size wins. Use one, or resize the window once. |

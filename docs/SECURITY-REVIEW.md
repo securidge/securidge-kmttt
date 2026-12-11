@@ -36,7 +36,7 @@
 | CSP `style-src`에 `'unsafe-inline'` | xterm.js가 스타일 요소를 만듦. 스크립트는 `'self'`만 |
 | 사용량 파일·Codex 기록·창 ↔ 기록 짝 파일은 같은 사용자가 고칠 수 있음 | 표시용이며 보안 판단에 쓰지 않음. 짝 파일이 엉뚱한 경로를 가리켜도 숫자만 읽고 크기 상한이 있음 |
 | 웹뷰가 앱 명령으로 클립보드를 읽을 수 있음 | 붙여넣기 기능. 웹뷰에서 도는 코드는 앱에 들어 있는 것뿐 |
-| 릴리스 파일 확인 | 모든 릴리스 파일의 해시가 든 `SHA256SUMS.txt`에 minisign 서명이 있어, 서명과 해시로 원본 여부를 확인할 수 있음. `kmttt update`도 같은 검사를 통과해야 설치함. Windows 코드 서명은 [코드 서명 정책](../README.ko.md#코드-서명-정책-code-signing-policy) 참고 |
+| 릴리스 파일 확인 | 실행 파일에는 OS 코드 서명(Windows Authenticode, Apple Developer ID 서명·공증)이 없음. 대신 모든 릴리스 파일의 해시가 든 `SHA256SUMS.txt`에 minisign 서명이 있고, 릴리스 파일마다 GitHub Actions의 SLSA 빌드 출처 증명이 붙어 있어 `gh attestation verify`로 이 저장소의 워크플로가 만든 파일인지 확인할 수 있음. `kmttt update`도 minisign 서명과 해시 검사를 통과해야 설치함. 처음 실행할 때 나오는 Windows SmartScreen·macOS Gatekeeper 경고는 [코드 서명 정책](../README.ko.md#코드-서명-정책-code-signing-policy) 참고 |
 
 ## 퍼즈 테스트
 

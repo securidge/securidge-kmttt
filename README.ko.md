@@ -34,7 +34,7 @@ KMttt가 도움이 되었다면 [개발을 후원](https://github.com/sponsors/k
 
 ## 설치
 
-[Releases](https://github.com/securidge/securidge-kmttt/releases)에서 Windows·macOS·Linux용 서명된 실행 파일을 받으세요([내려받은 파일 확인](#내려받은-파일-확인) 참고). 소스로 빌드할 수도 있습니다(Rust 1.97 이상).
+[Releases](https://github.com/securidge/securidge-kmttt/releases)에서 Windows·macOS·Linux용 실행 파일을 받으세요. 실행 파일에는 OS 코드 서명(Windows Authenticode, Apple Developer ID)이 없고, 원본인지는 minisign 서명과 SLSA 빌드 출처 증명으로 확인합니다([내려받은 파일 확인](#내려받은-파일-확인)). 처음 실행할 때 나오는 OS 경고는 [처음 실행할 때 나오는 경고](#처음-실행할-때-나오는-경고)를 보세요. 소스로 빌드할 수도 있습니다(Rust 1.97 이상).
 
 ```sh
 git clone https://github.com/securidge/securidge-kmttt
@@ -49,9 +49,13 @@ cargo build --release -p kmttt
 
 **→ 자세한 사용법은 [KMttt Desktop 사용 가이드](docs/USER_GUIDE.ko.md)를 보세요.** (설치, 화면 둘러보기, 승인, AI 사용량, 설정, 단축키, 용어, 문제 해결, 제거)
 
-![KMttt Desktop 메인 화면](docs/images/desktop/main.png)
+![KMttt Desktop 메인 화면: 워크스페이스 목록, AI 사용량, 에이전트 창 세 개와 승인 알림 막대](docs/images/desktop/main.png)
 
-- **설치**: Releases에서 `kmttt-desktop-windows-x86_64-setup.exe`를 받으세요. `kmttt.exe`가 함께 들어 있습니다. 설치 첫 화면에서 **개인·비상업 프로젝트 고지**를 보여 줍니다. 관리자 권한 없이 내 계정에만 설치됩니다. Linux는 `.deb`, macOS는 `.app.zip`입니다.
+창 머리에는 에이전트 상태와 함께 보호 상태(보호: 전체·일부·없음), 계정(👤), 에이전트가 알린 진행 상태(▶), 다른 에이전트와의 파일 충돌(⚠)이 보입니다. **관제** 탭은 에이전트 작업 보드와 보안 보드를 한 화면에 보여 줍니다.
+
+![관제 탭: 에이전트 작업·팀 칸반 보드와 보안 보드, 창별 카드](docs/images/desktop/overview.png)
+
+- **설치**: Releases에서 `kmttt-desktop-windows-x86_64-setup.exe`를 받으세요. `kmttt.exe`가 함께 들어 있습니다. 설치 첫 화면에서 **개인·비상업 프로젝트 고지**를 보여 줍니다. 관리자 권한 없이 내 계정에만 설치됩니다. Linux는 `.deb`, macOS(Apple Silicon)는 `.app.zip`입니다. 처음 실행할 때 나오는 SmartScreen·Gatekeeper 경고는 [아래](#처음-실행할-때-나오는-경고)를 보세요.
 - **처음 켜면** 네 단계 안내(언어 → 격리 수준 → 프로젝트 폴더 → 첫 AI 에이전트)가 나옵니다.
 - **AI 사용량**: 왼쪽 아래에 Claude Code·Codex의 **남은 양(%)과 "4시간 30분 후 토큰 초기화" 같은 카운트다운**을 보여 줍니다. Claude는 한 번 [연결하기]가 필요하고 Pro·Max 요금제에서만 나옵니다([가이드 7장](docs/USER_GUIDE.ko.md#7-ai-사용량-남은-양과-초기화까지-남은-시간)).
 - **도움말**: `F1` 또는 [? 가이드]에 시작하기·작업별 안내·단축키·용어집·정보와 제거가 있습니다. 화면 위 💡 줄이 지금 할 일을 한 줄로 알려 줍니다.
@@ -64,7 +68,9 @@ cargo build --release -p kmttt
 | AI 에이전트 띄우기 | [에이전트 실행] → Claude Code·Codex 등 고르기 |
 | 화면 나누기·크기 조절 | [오른쪽으로 분할]·[아래쪽으로 분할], 경계선 끌기 |
 | 승인 요청에 답하기 | 위쪽 알림 막대의 [이번만 허용] / [이 세션 동안 허용] / [거부] (내용을 보려면 [상세 정보]) |
-| 모든 에이전트 보기 | [통합 관제] 탭 |
+| 모든 에이전트 보기 | [관제] 탭 |
+| 창마다 다른 계정 쓰기 | AI 사용량의 [👤 계정] → 프로필 추가 → [에이전트 실행]에서 계정 고르기 |
+| 한도가 바닥난 작업 넘기기 | AI 사용량의 [작업 넘기기] → 요약 확인 → [확인하고 넘기기] |
 | 보안 정책·격리 수준 바꾸기 | [⚙ 설정] → [보안 정책]·[격리] → [저장] (보안이 약해지는 변경은 한 번 더 묻습니다) |
 | 복사·붙여넣기 | 끌어서 선택 → `Ctrl+Shift+C` / `Ctrl+Shift+V`(Windows는 `Ctrl+V`도), 또는 오른쪽 클릭 |
 
@@ -166,12 +172,32 @@ sha256sum -c --ignore-missing SHA256SUMS.txt
 
 Windows에서는 `Get-FileHash <파일>`로 나온 값을 `SHA256SUMS.txt`의 줄과 비교하세요. `kmttt update`도 스스로 같은 검사를 하며, 서명이나 해시가 맞지 않으면 설치하지 않습니다.
 
+GitHub CLI가 있으면 파일이 이 저장소의 릴리스 워크플로에서 만들어졌는지도 확인할 수 있습니다(SLSA 빌드 출처 증명).
+
+```sh
+gh attestation verify kmttt-linux-x86_64 --repo securidge/securidge-kmttt
+```
+
+### 처음 실행할 때 나오는 경고
+
+KMttt 실행 파일은 OS 코드 서명을 하지 않으므로, 처음 실행할 때 OS가 경고할 수 있습니다. 위 방법으로 파일을 확인한 뒤 진행하세요.
+
+- **Windows (SmartScreen)**: "Windows의 PC 보호" 창에서 [추가 정보] → [실행].
+- **macOS 15 Sequoia 이상 (Gatekeeper)**: 앱을 한 번 열어 경고가 나오면 [완료]를 누르고, [시스템 설정] → [개인정보 보호 및 보안] 아래쪽의 [그래도 열기]를 누른 뒤 암호를 입력합니다. macOS 15부터는 Control 클릭 → [열기]로 넘어갈 수 없습니다([Apple 개발자 공지](https://developer.apple.com/news/?id=saqachfa)).
+- **macOS 14 이하**: Finder에서 앱을 Control 클릭(오른쪽 클릭) → [열기].
+- **macOS 명령줄 도구**: 확인한 파일에 한해 격리 표시를 지우고 실행 권한을 줍니다.
+
+```sh
+xattr -d com.apple.quarantine kmttt-macos-aarch64
+chmod +x kmttt-macos-aarch64
+```
+
 ## 코드 서명 정책 (Code signing policy)
 
 - **빌드**: 모든 릴리스 파일은 이 저장소의 소스에서 GitHub Actions(`.github/workflows/release.yml`)가 만듭니다.
 - **minisign**: 모든 릴리스 파일의 해시를 담은 `SHA256SUMS.txt`를 프로젝트의 minisign 키로 서명합니다([내려받은 파일 확인](#내려받은-파일-확인)).
 - **빌드 출처 증명**: 릴리스 파일에 GitHub Actions의 SLSA 빌드 출처 증명을 붙입니다. `gh attestation verify <파일> --repo securidge/securidge-kmttt`로 확인할 수 있습니다.
-- **코드 서명 인증서 없음**: Windows·macOS 파일은 코드 서명 인증서로 서명하지 않습니다. 처음 실행할 때 Windows SmartScreen이나 macOS Gatekeeper가 경고할 수 있습니다. 실행 전에 `SHA256SUMS.txt`와 minisign 서명으로 파일을 확인하세요.
+- **OS 코드 서명 없음**: Windows 파일은 Authenticode 인증서로, macOS 파일은 Apple Developer ID로 서명·공증하지 않습니다. 처음 실행할 때 Windows SmartScreen이나 macOS Gatekeeper가 경고할 수 있습니다([처음 실행할 때 나오는 경고](#처음-실행할-때-나오는-경고)). 실행 전에 `SHA256SUMS.txt`와 minisign 서명, 빌드 출처 증명으로 파일을 확인하세요.
 - **역할**: 작성자·검토자·릴리스 승인자 — [김광모(@kkmkkmzz)](https://github.com/kkmkkmzz).
 - **개인정보(Privacy policy)**: 이 프로그램은 사용자나 설치·운영하는 사람이 직접 요청한 경우가 아니면 다른 네트워크 시스템으로 어떤 정보도 보내지 않습니다. 텔레메트리가 없습니다. 네트워크를 쓰는 기능은 사용자가 실행하거나 켠 것뿐입니다(`kmttt update`, 플러그인 설치, SSH 원격, 웹 콘솔, 기본으로 꺼져 있는 판정 웹훅). KMttt 안에서 돌리는 AI 에이전트(Claude Code, Codex 등)는 별개의 프로그램이며 각자의 개인정보 처리방침을 따릅니다.
 - **제거**: [사용 가이드 13장](docs/USER_GUIDE.ko.md#13-제거하기)에 제거 방법이 있습니다.
