@@ -345,6 +345,7 @@ pub enum Reason {
     ChainRejected,
     HooksMissing,
     HooksPartial,
+    HooksFailOpen,
     StatuslineMissing,
     StatuslineOther,
 }
@@ -365,6 +366,7 @@ impl Reason {
             Self::ChainRejected => "chain_rejected",
             Self::HooksMissing => "hooks_missing",
             Self::HooksPartial => "hooks_partial",
+            Self::HooksFailOpen => "hooks_fail_open",
             Self::StatuslineMissing => "statusline_missing",
             Self::StatuslineOther => "statusline_other",
         }
@@ -391,6 +393,9 @@ impl Reason {
             }
             Self::HooksMissing => "Claude Code hooks for KMttt are not set",
             Self::HooksPartial => "some Claude Code hook events for KMttt are missing",
+            Self::HooksFailOpen => {
+                "Claude Code runs tools when the KMttt hook fails; needs Claude Code 2.1.295+ and reinstall"
+            }
             Self::StatuslineMissing => "Claude Code status line is not set",
             Self::StatuslineOther => "Claude Code status line runs another program",
         }
@@ -464,8 +469,88 @@ pub fn diagnose(agent: &str) -> Result<Reason> {
     Ok(match hooked {
         0 => Reason::HooksMissing,
         n if n < CLAUDE_EVENTS.len() => Reason::HooksPartial,
+        _ if !claude_pre_hook_fails_closed(&v) => Reason::HooksFailOpen,
         _ => Reason::Ok,
     })
+}
+
+/// KMttt의 PreToolUse 훅이 모두 `onFailure: "block"`인지.
+fn claude_pre_hook_fails_closed(v: &Value) -> bool {
+    let mut ours = v["hooks"]["PreToolUse"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| g["hooks"].as_array())
+        .flatten()
+        .filter(|h| h["command"].as_str().is_some_and(|c| is_ours(c, "claude")))
+        .peekable();
+    ours.peek().is_some() && ours.all(|h| h["onFailure"] == "block")
+}
+
+/// `onFailure`를 지원하는 첫 Claude Code 버전.
+/// https://code.claude.com/docs/en/hooks ("Requires Claude Code v2.1.295 or later")
+const CLAUDE_FAIL_CLOSED_MIN: &str = "2.1.295";
+
+fn parse_version(s: &str) -> Option<(u64, u64, u64)> {
+    let tok = s
+        .split_whitespace()
+        .map(|t| t.trim_start_matches('v'))
+        .find(|t| t.chars().next().is_some_and(|c| c.is_ascii_digit()))?;
+    let mut it = tok
+        .split(|c: char| !c.is_ascii_digit())
+        .map(|x| x.parse::<u64>());
+    Some((it.next()?.ok()?, it.next()?.ok()?, it.next()?.ok()?))
+}
+
+/// 설치된 Claude Code가 `onFailure`를 아는지. 확인할 수 없으면 false(낮은 버전이 이 필드를
+/// 어떻게 다루는지 공식 문서에 없어서, 모르는 상태에서는 넣지 않는다).
+fn claude_supports_fail_closed() -> bool {
+    let min = parse_version(CLAUDE_FAIL_CLOSED_MIN).expect("valid version");
+    claude_version().is_some_and(|v| v >= min)
+}
+
+fn claude_version() -> Option<(u64, u64, u64)> {
+    if let Some(v) = std::env::var_os("KMTTT_CLAUDE_VERSION") {
+        return parse_version(&v.to_string_lossy());
+    }
+    let candidates: &[&str] = if cfg!(windows) {
+        &["claude.exe", "claude.cmd"]
+    } else {
+        &["claude"]
+    };
+    for c in candidates {
+        let Ok(mut child) = std::process::Command::new(c)
+            .arg("--version")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        else {
+            continue;
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(50))
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+            }
+        }
+        let mut out = String::new();
+        if let Some(so) = child.stdout.take() {
+            let _ = so.take(4096).read_to_string(&mut out);
+        }
+        if let Some(v) = parse_version(&out) {
+            return Some(v);
+        }
+    }
+    None
 }
 
 pub fn install(agent: &str) -> Result<String> {
@@ -481,8 +566,17 @@ fn install_with(agent: &str, replace: bool) -> Result<String> {
         std::fs::create_dir_all(d)?;
     }
     let bak = backup(&f)?;
+    let note: String;
     match agent {
         "claude" => {
+            let fail_closed_ok = claude_supports_fail_closed();
+            note = if fail_closed_ok {
+                "\nPreToolUse hook failures now block the tool call (onFailure: block).".into()
+            } else {
+                format!(
+                    "\nClaude Code {CLAUDE_FAIL_CLOSED_MIN} or later was not found: if the KMttt hook fails, Claude Code runs the tool anyway. Update Claude Code and run `kmttt integration install claude` again."
+                )
+            };
             let text = std::fs::read_to_string(&f).unwrap_or_else(|_| "{}".into());
             let mut v: Value = serde_json::from_str(&text)
                 .with_context(|| format!("{} is not valid JSON", f.display()))?;
@@ -503,18 +597,33 @@ fn install_with(agent: &str, replace: bool) -> Result<String> {
                 let arr = list
                     .as_array_mut()
                     .ok_or_else(|| anyhow::anyhow!("hooks.{ev} is not an array"))?;
-                let already = arr.iter().any(|g| {
-                    g["hooks"].as_array().is_some_and(|hs| {
-                        hs.iter()
-                            .any(|h| h["command"].as_str().is_some_and(|c| is_ours(c, "claude")))
-                    })
-                });
+                let fail_closed = *ev == "PreToolUse" && fail_closed_ok;
+                let mut already = false;
+                for g in arr.iter_mut() {
+                    if let Some(hs) = g.get_mut("hooks").and_then(|h| h.as_array_mut()) {
+                        for h in hs.iter_mut() {
+                            if h["command"].as_str().is_some_and(|c| is_ours(c, "claude")) {
+                                already = true;
+                                // 이미 설치된 항목도 실패 시 차단으로 올린다(P1).
+                                if fail_closed && h.is_object() {
+                                    h["onFailure"] = json!("block");
+                                }
+                            }
+                        }
+                    }
+                }
                 if already {
                     continue;
                 }
                 // 승인 대기열을 기다릴 수 있도록 PreToolUse 제한 시간을 넉넉히 둔다.
                 let timeout = if *ev == "PreToolUse" { 300 } else { 30 };
-                let mut group = json!({"hooks": [{"type": "command", "command": format!("\"{}\" hook claude {ev}", exe()), "timeout": timeout}]});
+                let mut handler = json!({"type": "command", "command": format!("\"{}\" hook claude {ev}", exe()), "timeout": timeout});
+                if fail_closed {
+                    // 훅이 시작하지 못하거나 시간이 지나거나 0·2 말고 다른 코드로 끝나면 도구 호출을 막는다.
+                    // 이 필드가 없으면 Claude Code는 훅 실패 시 도구를 그대로 실행한다.
+                    handler["onFailure"] = json!("block");
+                }
+                let mut group = json!({"hooks": [handler]});
                 if matches!(*ev, "PreToolUse" | "PostToolUse") {
                     group["matcher"] = json!("*");
                 }
@@ -528,7 +637,7 @@ fn install_with(agent: &str, replace: bool) -> Result<String> {
         .map(|m| format!("\n{m}"))
         .unwrap_or_default();
     Ok(format!(
-        "installed {agent} integration in {}{}{skill}",
+        "installed {agent} integration in {}{}{note}{skill}",
         f.display(),
         bak.map(|b| format!(" (backup: {})", b.display()))
             .unwrap_or_default()
@@ -1231,16 +1340,17 @@ mod tests {
     use std::sync::{Mutex, MutexGuard};
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
-    const ENV_KEYS: [&str; 3] = [
+    const ENV_KEYS: [&str; 4] = [
         "KMTTT_CLAUDE_SETTINGS",
         "KMTTT_CODEX_CONFIG",
         "KMTTT_DATA_DIR",
+        "KMTTT_CLAUDE_VERSION",
     ];
 
     /// Hold the lock until every override is restored, including during unwinding.
     /// Override both agents because sync_skills() checks both integrations.
     struct TestEnv {
-        previous: [Option<OsString>; 3],
+        previous: [Option<OsString>; 4],
         _lock: MutexGuard<'static, ()>,
     }
 
@@ -1258,6 +1368,8 @@ mod tests {
             ]) {
                 std::env::set_var(key, path);
             }
+            // 테스트가 이 컴퓨터에 깔린 Claude Code 버전에 따라 달라지지 않게 한다.
+            std::env::set_var("KMTTT_CLAUDE_VERSION", "0.0.0");
             env
         }
     }
@@ -1505,6 +1617,57 @@ mod tests {
                 broken
             );
         }
+    }
+
+    /// P1: Claude Code 2.1.295 이상이면 PreToolUse 훅을 실패 시 차단으로 등록한다.
+    /// 낮거나 모르면 넣지 않고, 상태에 hooks_fail_open으로 보인다. 나중에 다시 설치하면 올라간다.
+    #[test]
+    fn claude_pre_hook_fails_closed_only_on_supported_versions() {
+        let d = tempfile::tempdir().unwrap();
+        let _env = TestEnv::new(d.path());
+        let f = d.path().join("settings.json");
+        let read =
+            || -> Value { serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap() };
+        let pre = |v: &Value| v["hooks"]["PreToolUse"][0]["hooks"][0].clone();
+
+        std::env::set_var("KMTTT_CLAUDE_VERSION", "2.1.200 (Claude Code)");
+        let msg = install("claude").unwrap();
+        assert!(msg.contains("runs the tool anyway"), "{msg}");
+        assert!(pre(&read()).get("onFailure").is_none());
+        assert_eq!(diagnose("claude").unwrap(), Reason::HooksFailOpen);
+
+        // 버전을 확인할 수 없을 때도 넣지 않는다.
+        std::env::set_var("KMTTT_CLAUDE_VERSION", "unknown");
+        install("claude").unwrap();
+        assert!(pre(&read()).get("onFailure").is_none());
+
+        std::env::set_var("KMTTT_CLAUDE_VERSION", "2.1.295 (Claude Code)");
+        install("claude").unwrap();
+        let v = read();
+        assert_eq!(pre(&v)["onFailure"], "block");
+        assert_eq!(v["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
+        // PreToolUse 말고는 넣지 않는다.
+        assert!(v["hooks"]["PostToolUse"][0]["hooks"][0]
+            .get("onFailure")
+            .is_none());
+        assert_eq!(diagnose("claude").unwrap(), Reason::Ok);
+
+        // 새로 설치할 때도 바로 들어간다.
+        uninstall("claude").unwrap();
+        std::env::set_var("KMTTT_CLAUDE_VERSION", "3.0.0");
+        install("claude").unwrap();
+        assert_eq!(pre(&read())["onFailure"], "block");
+        uninstall("claude").unwrap();
+        assert!(read().get("hooks").is_none());
+    }
+
+    #[test]
+    fn parses_claude_version_output() {
+        assert_eq!(parse_version("2.1.295 (Claude Code)"), Some((2, 1, 295)));
+        assert_eq!(parse_version("v2.10.3"), Some((2, 10, 3)));
+        assert_eq!(parse_version("Claude Code 2.1.4-beta"), Some((2, 1, 4)));
+        assert_eq!(parse_version("nope"), None);
+        assert_eq!(parse_version("2.1"), None);
     }
 
     #[test]

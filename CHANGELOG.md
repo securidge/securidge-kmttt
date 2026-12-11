@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.6 — 2026-12-11
+
+- 보안: Claude Code 2.1.295 이상에서 PreToolUse 훅을 `"onFailure": "block"`으로 등록해, 훅이 실패하면 도구 호출을 막습니다. 낮은 버전이면 넣지 않고 `integration status`가 `hooks_fail_open`으로 알려 줍니다 / Security: with Claude Code 2.1.295 or later the PreToolUse hook is registered with `"onFailure": "block"`, so a failing hook blocks the tool call; with older versions it is left out and `integration status` reports `hooks_fail_open`
+- 보안: 자기 보호 규칙(`guard:self-tamper`)을 사용자 `[[tool_rule]]`보다 먼저 평가하고, `disable_builtin_tool_rules`로도 끌 수 없게 했습니다 / Security: the self-protection rule (`guard:self-tamper`) is checked before user `[[tool_rule]]` entries and cannot be turned off with `disable_builtin_tool_rules`
+- 보안: 에이전트가 Claude Code·Codex 훅 설정 파일과 KMttt 실행 파일을 쓰거나 지우지 못하게 했습니다. 대소문자와 Windows 경로 구분자도 같은 경로로 봅니다 / Security: agents can no longer write or delete Claude Code and Codex hook settings or the KMttt executable; letter case and Windows path separators are treated as the same path
+- 보안: 공개된 취약점이 있는 의존성을 올렸습니다(serde_json 1.0.157: 깊게 중첩된 입력의 스택 넘침 등 RUSTSEC-2026-0649·0650·0659, curve25519-dalek 5.1.0: RUSTSEC-2026-0620). 훅 입력 JSON을 읽는 경로가 영향을 받았습니다 / Security: updated dependencies with published advisories (serde_json 1.0.157 for RUSTSEC-2026-0649, 0650 and 0659, including a stack overflow on deeply nested input; curve25519-dalek 5.1.0 for RUSTSEC-2026-0620); the path that reads hook input JSON was affected
+
+자세한 내용은 [릴리스 노트](docs/releases/v1.3.6.md)를 보세요. See the [release notes](docs/releases/v1.3.6.md).
+
 ## 1.3.5 — 2026-11-28
 
 - `integration status`가 읽기 권한 같은 파일 접근 오류를 내용 오류와 구분해 `config_unreadable`·`chain_unreadable`로 알려 줍니다 / `integration status` reports file access errors such as missing permissions as `config_unreadable` or `chain_unreadable`, separate from broken contents

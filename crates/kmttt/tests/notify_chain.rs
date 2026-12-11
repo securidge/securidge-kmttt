@@ -111,6 +111,7 @@ impl Fixture {
             .env("KMTTT_SESSION_NAME", &self.session)
             .env("KMTTT_PANE", "fixture-pane")
             .env("KMTTT_EXE", env!("CARGO_BIN_EXE_kmttt"))
+            .env("KMTTT_CLAUDE_VERSION", "2.1.300 (Claude Code)")
             .env("HOME", self.root.path())
             .env("USERPROFILE", self.root.path())
             .env("CODEX_HOME", self.root.path().join("codex"))
