@@ -890,6 +890,8 @@
         badge.append(h("button", { class: "chip chip-btn ph-prot lv-" + lv, type: "button", title: t("pl.click"), onclick: stop(() => dlgProtectionLevel(p)) }, protIcon(lv) + " " + t("pl." + lv)));
       }
       if (p.egress_locked) badge.append(h("span", { class: "chip bad ph-lock", title: t("pl.locked.h"), text: "🔒 " + t("pl.locked") }));
+      if (p.learning) badge.append(h("span", { class: "chip warn", title: t("lp.intro"), text: t("lp.chip.learning") }));
+      else if (p.project_profile) badge.append(h("span", { class: "chip", title: t("lp.version", { v: p.project_profile }), text: "v" + p.project_profile }));
       if (p.flow_states && p.flow_states.length) badge.append(h("span", { class: "chip ph-flow", title: t("pl.flow.h", { s: p.flow_states.map((x) => t("fs." + x)).join(", ") }), text: "⚑ " + p.flow_states.length }));
     } else {
       badge.append(h("span", { class: "muted ph-name", text: baseName(p.title || p.command || t("cc.shell")).slice(0, 40) }));
@@ -2005,6 +2007,7 @@
   // ───────────── 관제·승인·기록 화면 ─────────────
   const fmtBytes = (b) => (b > 1 << 30 ? (b / (1 << 30)).toFixed(1) + " GB" : (b / (1 << 20)).toFixed(0) + " MB");
   const fmtTime = (ms) => new Date(ms).toLocaleTimeString();
+  const fmtDT = (ms) => (ms ? new Date(ms).toLocaleString() : "-");
 
   function renderControl() {
     const v = clear($("#view-control"));
@@ -2388,6 +2391,124 @@
   }
 
   // ───────────── 대화 상자 ─────────────
+  // ───────────── 학습 모드와 프로젝트 프로필(3단계) ─────────────
+  // 학습은 사람이 프로젝트별로 켜고 끈다. 제안의 항목은 기본으로 선택하지 않는다.
+  function learnSection() {
+    const box = h("div", { class: "learn" }, h("h4", { text: t("lp.title") }), h("p", { class: "f-help", text: t("lp.intro") }));
+    const list = h("div", { class: "learn-list" }, h("p", { class: "muted", text: t("lp.loading") }));
+    box.append(list);
+    const load = async () => {
+      const rows = (await tryRpc("profile.list", {})) || [];
+      clear(list);
+      if (!rows.length) {
+        list.append(h("p", { class: "muted", text: t("lp.empty") }));
+        return;
+      }
+      for (const r of rows) {
+        const name = (r.root || r.project.slice(0, 8)) + " · " + r.agent;
+        const status = r.learning
+          ? h("span", { class: "chip warn", text: t("lp.learning", { t: fmtDT(r.learn_started_ms), n: r.observations }) })
+          : r.version
+            ? h("span", { class: "chip ok", text: t("lp.version", { v: r.version }) })
+            : h("span", { class: "chip", text: t("lp.none") });
+        const id = { project: r.project, agent: r.agent };
+        const btns = h("span", { class: "row" });
+        btns.append(
+          h(
+            "button",
+            {
+              class: "btn small",
+              type: "button",
+              onclick: async () => {
+                await tryRpc("profile.learn", { ...id, on: !r.learning });
+                load();
+              },
+            },
+            r.learning ? t("lp.stop") : t("lp.start"),
+          ),
+          h("button", { class: "btn small", type: "button", onclick: () => dlgProposal(id, name).then(load) }, t("lp.review")),
+        );
+        if ((r.versions || []).length) {
+          const opts = [["0", t("lp.rollback.none")]].concat(r.versions.map((v) => [String(v), "v" + v]));
+          const pick = h(
+            "select",
+            { title: t("lp.rollback.t") },
+            opts.map(([v, l]) => h("option", { value: v, text: l, selected: v === String(r.version || 0) })),
+          );
+          pick.addEventListener("change", async () => {
+            {
+              const n = parseInt(pick.value, 10);
+              if (n === (r.version || 0)) return;
+              if (!(await confirmDlg(t("lp.rollback.t"), t("lp.rollback.b", { v: n ? "v" + n : t("lp.rollback.none") }), t("dlg.ok")))) return load();
+              await tryRpc("profile.rollback", { ...id, version: n });
+              load();
+            }
+          });
+          btns.append(pick);
+        }
+        const p = r.profile;
+        const summary = p ? t("lp.summary", { e: (p.egress && p.egress.allow.length) || 0, w: (p.fs && p.fs.writable.length) || 0, x: (p.exception || []).length }) : "";
+        list.append(h("div", { class: "card learn-row" }, h("div", { class: "row" }, h("b", { text: name }), status, h("span", { class: "grow" }), btns), summary ? h("p", { class: "muted", text: summary }) : null));
+      }
+    };
+    load();
+    return box;
+  }
+
+  async function dlgProposal(id, name) {
+    const p = await tryRpc("profile.propose", id);
+    if (!p) return;
+    const picked = new Set();
+    const itemRow = (it, selectable) => {
+      const label = it.kind === "egress" ? t("lp.kind.egress", { v: it.value }) : it.kind === "write" ? t("lp.kind.write", { v: it.value }) : t("lp.kind.rule", { r: it.rule, v: it.value });
+      const why = t("lp.basis", { n: it.count, s: it.sessions, a: fmtDT(it.first_ms), b: fmtDT(it.last_ms), tools: (it.tools || []).join(", ") });
+      const risks = (it.risk || []).map((r) => h("span", { class: "chip warn", text: t("lp.risk." + r) }));
+      const cb = selectable
+        ? h("input", {
+            type: "checkbox",
+            onchange: (e) => (e.target.checked ? picked.add(it.key) : picked.delete(it.key)),
+          })
+        : null;
+      return h(
+        "label",
+        { class: "learn-item" },
+        cb,
+        h("span", null, h("b", { class: "mono", text: label }), " ", ...risks, h("br"), h("span", { class: "muted", text: selectable ? why : t("lp.excluded." + it.excluded) + " · " + why })),
+      );
+    };
+    const body = h(
+      "div",
+      null,
+      h("p", { class: "f-help", text: t("lp.prop.intro", { s: p.learned_from.sessions, n: p.learned_from.observations }) }),
+      p.items.length ? h("div", { class: "learn-items" }, p.items.map((it) => itemRow(it, true))) : h("p", { class: "muted", text: t("lp.prop.empty") }),
+      p.excluded.length ? h("details", { class: "learn-items" }, h("summary", { text: t("lp.prop.excluded", { n: p.excluded.length }) }), p.excluded.map((it) => itemRow(it, false))) : null,
+    );
+    const ok = await modal({
+      title: t("lp.prop.title", { name }),
+      wide: true,
+      body,
+      buttons: [
+        { label: t("dlg.cancel"), value: false },
+        {
+          label: t("lp.apply"),
+          value: true,
+          primary: true,
+          check: async () => {
+            if (!picked.size) {
+              showError(t("lp.apply.none"));
+              return false;
+            }
+            return confirmDlg(t("lp.apply.t"), t("lp.apply.b", { n: picked.size }), t("lp.apply"));
+          },
+        },
+      ],
+    });
+    if (ok) {
+      const r = await tryRpc("profile.apply", { ...id, items: [...picked] });
+      if (r) showToast(t("lp.applied", { v: r.version }), "info");
+    }
+  }
+
   function modal({ title, body, buttons, wide, onKey, onReady }) {
     return new Promise((resolve) => {
       S.modals++;
@@ -3149,6 +3270,7 @@
       ),
       h("p", { class: "f-help", text: t("apol.rules.help") }),
       fileNote("policy"),
+      learnSection(),
     );
     const panes = { general, policy, action, sandbox, ledger, connection };
     const tabsEl = h("div", { class: "set-tabs" });

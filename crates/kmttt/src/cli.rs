@@ -438,6 +438,52 @@ pub enum PolicyCmd {
         #[arg(long)]
         json: bool,
     },
+    /// 학습 모드와 프로젝트 프로필(사람만 바꿀 수 있다)
+    #[command(subcommand)]
+    Profile(ProfileCmd),
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ProfileCmd {
+    /// 학습 중이거나 프로필이 있는 프로젝트
+    List,
+    /// 이 폴더(저장소)의 학습을 켠다. 학습은 기록만 하고 판정을 바꾸지 않는다.
+    Learn {
+        /// claude 또는 codex
+        #[arg(long, default_value = "claude")]
+        agent: String,
+        /// 프로젝트 폴더(기본: 현재 폴더)
+        #[arg(long)]
+        dir: Option<String>,
+        /// 학습을 끈다
+        #[arg(long)]
+        stop: bool,
+    },
+    /// 학습 기록으로 만든 제안(항목 키, 근거, 위험 표시, 제외된 항목)
+    Propose {
+        #[arg(long, default_value = "claude")]
+        agent: String,
+        #[arg(long)]
+        dir: Option<String>,
+    },
+    /// 고른 제안 항목만 새 판 프로필로 저장한다
+    Apply {
+        #[arg(long, default_value = "claude")]
+        agent: String,
+        #[arg(long)]
+        dir: Option<String>,
+        /// 제안의 항목 키(예: egress:registry.npmjs.org). 여러 번 쓸 수 있다.
+        #[arg(long = "item", required = true)]
+        items: Vec<String>,
+    },
+    /// 이전 판으로 되돌린다(0이면 프로필을 쓰지 않는다)
+    Rollback {
+        #[arg(long, default_value = "claude")]
+        agent: String,
+        #[arg(long)]
+        dir: Option<String>,
+        version: u32,
+    },
 }
 
 #[derive(Subcommand, Debug)]

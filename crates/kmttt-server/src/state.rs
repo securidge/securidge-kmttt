@@ -73,6 +73,12 @@ pub struct Pane {
     /// 이 창 전용 이그레스 프록시 포트(격리된 창만)
     pub egress_port: Option<u16>,
     pub egress_locked: bool,
+    /// 프로젝트(저장소 루트)의 해시. 학습과 프로젝트 프로필의 키.
+    pub project: Option<String>,
+    /// 학습 기록의 세션 구분(창 id + 시작 시각)
+    pub learn_session: String,
+    /// 프로젝트 프로필을 적용한 에이전트 종류와 판
+    pub proj_applied: Option<(String, u32)>,
 }
 
 /// 보호 수준 계산에 필요한 설정 요약.
@@ -234,6 +240,13 @@ pub struct State {
     pub hooks: Vec<AgentHookStatus>,
     /// 보호 수준 계산에 쓰는 정책 요약(서버가 설정을 읽을 때 갱신)
     pub prot: ProtCtx,
+    /// 학습 중인 (프로젝트-에이전트) → 학습 기록
+    pub learn: HashMap<String, kmttt_policy::profile::LearnLog>,
+    pub learn_dirty: bool,
+    /// 프로젝트 해시 → 저장소 루트(메모리에만, 화면 표시용)
+    pub proj_roots: HashMap<String, String>,
+    /// (프로젝트-에이전트) → 현재 프로필 캐시(적용·되돌리기 때 비운다)
+    pub proj_profiles: HashMap<String, Option<kmttt_policy::profile::Profile>>,
     /// pane별 아직 기록하지 않은 출력(바이트 수, 텍스트)
     pub out_acc: HashMap<String, (u64, String)>,
     /// 서버가 실행한 플러그인 프로세스 → 플러그인 이름
@@ -418,6 +431,14 @@ impl State {
             protection: protection_of(p, &self.hooks, &self.prot),
             flow_states: p.marks.names(),
             egress_locked: p.egress_locked,
+            project_profile: p.proj_applied.as_ref().map(|x| x.1),
+            learning: match (&p.project, &p.agent) {
+                (Some(h), Some(a)) => self
+                    .learn
+                    .get(&format!("{h}-{}", a.kind))
+                    .is_some_and(|l| l.active),
+                _ => false,
+            },
         }
     }
 

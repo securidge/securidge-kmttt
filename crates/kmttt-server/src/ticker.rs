@@ -91,6 +91,7 @@ pub async fn run(server: Arc<Server>) {
         // 30초마다 지난 세션 흐름 상태를 지우고 외부 접속 잠금을 맞춘다.
         if tick.is_multiple_of(60) {
             expire_marks(&server);
+            server.flush_learn();
         }
         if tick.is_multiple_of(10) {
             server.flush_notify_audit(false);

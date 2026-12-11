@@ -804,6 +804,47 @@ pub async fn call(
             let n = server.revoke_grants(s(p, "key").as_deref());
             Ok(json!({"revoked": n}))
         }
+        "profile.list" | "profile.learn" | "profile.propose" | "profile.apply"
+        | "profile.rollback" => {
+            // 학습과 프로필 적용은 사람만 한다(D26). 에이전트 창·플러그인은 거부.
+            if conn.caller != Caller::User {
+                return Err(RpcError::new(
+                    kmttt_proto::codes::POLICY_DENIED,
+                    "project profiles can only be changed by the user",
+                ));
+            }
+            let by = conn.caller.label();
+            if method == "profile.list" {
+                return Ok(server.profile_list());
+            }
+            let (project, agent) = server
+                .resolve_project(p)
+                .map_err(RpcError::invalid_params)?;
+            match method {
+                "profile.learn" => Ok(server.learn_set(&project, &agent, b(p, "on", true), &by)),
+                "profile.propose" => Ok(to_json(&server.propose(&project, &agent))),
+                "profile.apply" => {
+                    let keys: Vec<String> = p
+                        .get("items")
+                        .and_then(|v| v.as_array())
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|x| x.as_str().map(String::from))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    server
+                        .profile_apply(&project, &agent, &keys, &by)
+                        .map_err(RpcError::invalid_params)
+                }
+                _ => {
+                    let v = p.get("version").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                    server
+                        .profile_rollback(&project, &agent, v, &by)
+                        .map_err(RpcError::invalid_params)
+                }
+            }
+        }
         "control.snapshot" => Ok(to_json(&server.control_snapshot())),
         "audit.status" => {
             if b(p, "verify", false) {
@@ -1177,14 +1218,15 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
                 );
             }
             server.update_egress_lock(&pane);
+            let exceptions = server.apply_project_profile(&pane, &agent);
             let (v, av) = server
                 .policy
                 .lock()
                 .map(|pol| {
                     let v = pol.evaluate_tool_json(&agent, &tool, &input_v, &input);
-                    let av = action_ev
-                        .as_ref()
-                        .map(|ev| pol.evaluate_action(ev, &ctx, &v, &input, Some(&marks)));
+                    let av = action_ev.as_ref().map(|ev| {
+                        pol.evaluate_action(ev, &ctx, &v, &input, Some(&marks), &exceptions)
+                    });
                     (v, av)
                 })
                 .map_err(|_| RpcError::internal("lock"))?;
@@ -1288,6 +1330,17 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
                     &label,
                     &pane,
                     &format!("{tool}: {summary} — {reason}"),
+                );
+            }
+            if let Some(a) = &av {
+                server.learn_from_verdict(
+                    &pane,
+                    &agent,
+                    &tool,
+                    a,
+                    &ctx,
+                    final_d == Decision::Deny,
+                    approval.is_some_and(|x| x.0),
                 );
             }
             let (caps, score, rules, would_block) = match &av {

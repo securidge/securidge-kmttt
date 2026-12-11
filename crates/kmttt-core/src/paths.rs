@@ -97,6 +97,11 @@ pub fn rules_dir() -> PathBuf {
     config_dir().join("rules.d")
 }
 
+/// 프로젝트 프로필과 학습 기록(자기 보호 대상)
+pub fn profiles_dir() -> PathBuf {
+    config_dir().join("profiles")
+}
+
 pub fn machines_file() -> PathBuf {
     config_dir().join("machines.toml")
 }

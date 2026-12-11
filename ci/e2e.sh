@@ -108,6 +108,31 @@ check "dangerous tool call blocked (exit 2)" 'echo "$OUT" | grep -q "rc=2"'
 OUT=$(echo '{"tool_name":"Bash","tool_input":{"command":"cargo test"}}' | KMTTT_PANE=$A "$K" hook claude PreToolUse 2>&1; echo "rc=$?")
 check "safe tool call allowed (exit 0)" 'echo "$OUT" | grep -q "rc=0"'
 
+echo "== learning mode and project profiles"
+ACWD=$("$K" pane list | python3 -c "import json,sys; print([p['cwd'] for p in json.load(sys.stdin) if p['id']=='$A'][0])" 2>/dev/null)
+mkdir -p "$T/proj"
+OUT=$("$K" policy profile learn --dir "$ACWD" 2>&1)
+check "the user can start learning for a project" 'echo "$OUT" | grep -q "\"learning\": true"'
+"$K" pane run "$A" "$K policy profile list > $T/agentprofile.txt 2>&1; echo PRC=\$?" >/dev/null
+check "an agent pane cannot read or change project profiles" 'wait_for 5 "grep -qi \"only be changed by the user\\|denied by policy\" $T/agentprofile.txt"'
+for P in "$A" "$B"; do
+  echo "{\"tool_name\":\"Write\",\"cwd\":\"$T/proj\",\"tool_input\":{\"file_path\":\"$HOME/.cache/kmttt-e2e/x.txt\",\"content\":\"\"}}" | KMTTT_PANE=$P "$K" hook claude PreToolUse >/dev/null 2>&1
+done
+echo "{\"tool_name\":\"Write\",\"cwd\":\"$T/proj\",\"tool_input\":{\"file_path\":\"$HOME/.cache/kmttt-e2e-once/x.txt\",\"content\":\"\"}}" | KMTTT_PANE=$A "$K" hook claude PreToolUse >/dev/null 2>&1
+PROP=$("$K" policy profile propose --dir "$ACWD" 2>&1)
+check "items seen in two sessions are proposed" 'echo "$PROP" | grep -q "\"key\": \"write:.cache/kmttt-e2e\""'
+check "items seen in one session are excluded" 'echo "$PROP" | grep -q "single_session"'
+OUT=$("$K" policy profile apply --dir "$ACWD" --item write:.cache/kmttt-e2e-once 2>&1)
+check "excluded items cannot be applied" 'echo "$OUT" | grep -qi "not a proposed item"'
+OUT=$("$K" policy profile apply --dir "$ACWD" --item write:.cache/kmttt-e2e 2>&1)
+check "selected items are saved as profile version 1" 'echo "$OUT" | grep -q "\"version\": 1"'
+check "the profile file is written" 'ls $KMTTT_CONFIG_DIR/profiles/*/v1.toml >/dev/null 2>&1'
+OUT=$("$K" policy profile rollback --dir "$ACWD" 0 2>&1)
+check "rollback to no profile" 'echo "$OUT" | grep -q "\"version\": 0"'
+OUT=$(echo "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cat ~/.config/kmttt/profiles/x/v1.toml\"}}" | KMTTT_PANE=$A "$K" hook claude PreToolUse 2>&1; echo "rc=$?")
+check "agents cannot touch the profile folder (exit 2)" 'echo "$OUT" | grep -q "rc=2"'
+"$K" policy profile learn --dir "$ACWD" --stop >/dev/null 2>&1
+
 echo "== F4 restricted sandbox (Landlock)"
 mkdir -p "$T/proj"
 # /tmp는 restricted에서도 쓰기 허용(설계)이므로 바깥 경로는 저장소 안에 둔다.

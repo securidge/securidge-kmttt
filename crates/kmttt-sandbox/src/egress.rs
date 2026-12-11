@@ -26,6 +26,8 @@ struct PaneListener {
     port: u16,
     /// 잠금: 켜지면 에이전트 서비스 주소만 허용한다(D17).
     locked: Arc<AtomicBool>,
+    /// 이 창에만 더하는 허용 주소(프로젝트 프로필)
+    extra: Arc<RwLock<Vec<String>>>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -56,6 +58,7 @@ impl EgressProxy {
             events: events.clone(),
             tag: None,
             locked: None,
+            extra: None,
         };
         tokio::spawn(serve(listener, ctx));
         Ok(Self {
@@ -94,15 +97,25 @@ impl EgressProxy {
         let port = std_l.local_addr()?.port();
         let listener = TcpListener::from_std(std_l)?;
         let locked = Arc::new(AtomicBool::new(false));
+        let extra = Arc::new(RwLock::new(Vec::new()));
         let ctx = Ctx {
             allow: self.allow.clone(),
             always: self.always.clone(),
             events: self.events.clone(),
             tag: Some(tag.to_string()),
             locked: Some(locked.clone()),
+            extra: Some(extra.clone()),
         };
         let task = tokio::spawn(serve(listener, ctx));
-        panes.insert(tag.to_string(), PaneListener { port, locked, task });
+        panes.insert(
+            tag.to_string(),
+            PaneListener {
+                port,
+                locked,
+                extra,
+                task,
+            },
+        );
         Ok(port)
     }
 
@@ -135,6 +148,17 @@ impl EgressProxy {
             .unwrap_or(false)
     }
 
+    /// 창에만 더하는 허용 주소를 바꾼다(프로젝트 프로필). 잠금 중에는 쓰지 않는다.
+    pub fn set_pane_extra(&self, tag: &str, list: Vec<String>) {
+        if let Ok(p) = self.panes.lock() {
+            if let Some(l) = p.get(tag) {
+                if let Ok(mut e) = l.extra.write() {
+                    *e = list;
+                }
+            }
+        }
+    }
+
     /// 창 전용 리스너가 있는지.
     pub fn has_pane(&self, tag: &str) -> bool {
         self.panes
@@ -152,6 +176,7 @@ struct Ctx {
     /// 전용 리스너의 창 표식(믿을 수 있음)
     tag: Option<String>,
     locked: Option<Arc<AtomicBool>>,
+    extra: Option<Arc<RwLock<Vec<String>>>>,
 }
 
 async fn serve(listener: TcpListener, ctx: Ctx) {
@@ -402,6 +427,10 @@ async fn handle(mut client: TcpStream, ctx: Ctx) -> std::io::Result<()> {
                 .read()
                 .map(|a| host_allowed(&host, &a))
                 .unwrap_or(false)
+            || ctx
+                .extra
+                .as_ref()
+                .is_some_and(|e| e.read().map(|a| host_allowed(&host, &a)).unwrap_or(false))
     };
     let trusted = ctx.tag.is_some();
     let _ = ctx.events.send(EgressEvent {

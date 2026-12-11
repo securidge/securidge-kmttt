@@ -468,3 +468,12 @@ table.tl td.sum { max-width: 420px; overflow: hidden; text-overflow: ellipsis; w
 table.tl td.num { text-align: right; }
 table.tl tr.wb td { background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .chip.cap { margin: 0 3px 2px 0; }
+
+/* 프로젝트 학습 */
+.learn { margin-top: 16px; border-top: 1px solid var(--line, #3334); padding-top: 12px; }
+.learn h4 { margin: 0 0 6px; }
+.learn-row { padding: 8px 10px; margin: 6px 0; }
+.learn-row .row { gap: 6px; flex-wrap: wrap; align-items: center; }
+.learn-items, .learn details { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.learn-item { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border: 1px solid var(--line, #3334); border-radius: 6px; }
+.learn-item input { margin-top: 3px; }

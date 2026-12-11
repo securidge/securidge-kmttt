@@ -609,6 +609,55 @@ async fn policy(s: &str, pc: PolicyCmd) -> Result<i32> {
                 eprintln!("wrote {}", p.display());
             }
         }
+        PolicyCmd::Profile(pc) => {
+            let dir_of = |d: Option<String>| -> Result<String> {
+                let d = match d {
+                    Some(d) => std::path::PathBuf::from(d),
+                    None => std::env::current_dir()?,
+                };
+                Ok(std::fs::canonicalize(&d)
+                    .unwrap_or(d)
+                    .to_string_lossy()
+                    .into_owned())
+            };
+            let c = existing(s).await?;
+            let v = match pc {
+                ProfileCmd::List => c.call("profile.list", json!({})).await?,
+                ProfileCmd::Learn { agent, dir, stop } => {
+                    c.call(
+                        "profile.learn",
+                        json!({"agent": agent, "cwd": dir_of(dir)?, "on": !stop}),
+                    )
+                    .await?
+                }
+                ProfileCmd::Propose { agent, dir } => {
+                    c.call(
+                        "profile.propose",
+                        json!({"agent": agent, "cwd": dir_of(dir)?}),
+                    )
+                    .await?
+                }
+                ProfileCmd::Apply { agent, dir, items } => {
+                    c.call(
+                        "profile.apply",
+                        json!({"agent": agent, "cwd": dir_of(dir)?, "items": items}),
+                    )
+                    .await?
+                }
+                ProfileCmd::Rollback {
+                    agent,
+                    dir,
+                    version,
+                } => {
+                    c.call(
+                        "profile.rollback",
+                        json!({"agent": agent, "cwd": dir_of(dir)?, "version": version}),
+                    )
+                    .await?
+                }
+            };
+            print(&v);
+        }
         PolicyCmd::Measure { strictness, json } => {
             let st = strictness.unwrap_or_else(|| {
                 kmttt_policy::PolicyConfig::load(&paths::policy_file())

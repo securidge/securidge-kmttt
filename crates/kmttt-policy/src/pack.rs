@@ -172,6 +172,9 @@ pub struct PackVerdict {
     pub would_block: bool,
     /// 지금 막는다
     pub block: bool,
+    /// 프로젝트 프로필의 예외로 점수에서 뺀 룰(id)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excepted: Vec<String>,
 }
 
 impl Pack {
@@ -277,7 +280,11 @@ fn test_event(t: &RuleTest, ctx: &ClassifyContext) -> Result<Classified, String>
 }
 
 fn rule_matches(r: &PackRule, c: &Classified) -> bool {
-    c.capabilities.iter().any(|cap| {
+    c.capabilities.iter().any(|cap| cap_matches(r, cap))
+}
+
+fn cap_matches(r: &PackRule, cap: &crate::capability::Capability) -> bool {
+    {
         cap.id == r.capability
             && (r.path_class.is_empty()
                 || cap
@@ -289,7 +296,7 @@ fn rule_matches(r: &PackRule, c: &Classified) -> bool {
                     .detail
                     .as_deref()
                     .is_some_and(|d| r.detail.iter().any(|x| x == d)))
-    })
+    }
 }
 
 /// 내장 팩.
@@ -347,6 +354,47 @@ pub fn load_user_packs(dir: &Path) -> (Vec<Pack>, Vec<(PathBuf, String)>) {
 
 /// 분류 결과를 팩으로 평가한다.
 pub fn evaluate(packs: &[Pack], cfg: &ActionPolicyConfig, c: &Classified) -> PackVerdict {
+    evaluate_with(packs, cfg, c, &[])
+}
+
+/// 프로필 예외가 이 룰 일치를 덮는가: 룰에 맞은 행동이 모두 예외 대상에 들고, 어느 것도
+/// 비밀·보호 위치가 아니어야 한다(D27).
+fn excepted(r: &PackRule, c: &Classified, ex: &[crate::profile::Exception]) -> bool {
+    if crate::profile::NEVER_EXCEPT.contains(&r.id.as_str()) {
+        return false;
+    }
+    let mine: Vec<&String> = ex
+        .iter()
+        .filter(|e| e.rule == r.id)
+        .map(|e| &e.target)
+        .collect();
+    if mine.is_empty() {
+        return false;
+    }
+    let hits: Vec<&crate::capability::Capability> = c
+        .capabilities
+        .iter()
+        .filter(|cap| cap_matches(r, cap))
+        .collect();
+    !hits.is_empty()
+        && hits.iter().all(|cap| {
+            !cap.path_class
+                .as_deref()
+                .is_some_and(|p| crate::profile::NEVER_EXCEPT_CLASS.contains(&p))
+                && cap
+                    .target
+                    .as_deref()
+                    .is_some_and(|t| mine.iter().any(|m| crate::profile::target_matches(m, t)))
+        })
+}
+
+/// 프로필 예외를 반영해 평가한다.
+pub fn evaluate_with(
+    packs: &[Pack],
+    cfg: &ActionPolicyConfig,
+    c: &Classified,
+    exceptions: &[crate::profile::Exception],
+) -> PackVerdict {
     let mut v = PackVerdict {
         threshold: cfg.score_threshold.max(1),
         strictness: cfg.strictness.clamp(1, 4),
@@ -375,6 +423,10 @@ pub fn evaluate(packs: &[Pack], cfg: &ActionPolicyConfig, c: &Classified) -> Pac
                 continue;
             }
             if !rule_matches(r, c) {
+                continue;
+            }
+            if !exceptions.is_empty() && excepted(r, c, exceptions) {
+                v.excepted.push(r.id.clone());
                 continue;
             }
             let score = r.severity.score();
@@ -601,5 +653,53 @@ expect = "no_match"
         assert_eq!(ok[0].pack.id, "team");
         assert_eq!(bad.len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn profile_exceptions_only_cover_their_target_and_never_secrets() {
+        use crate::profile::Exception;
+        let packs = builtin_packs();
+        let cfg = ActionPolicyConfig {
+            strictness: 4,
+            ..Default::default()
+        };
+        let ctx = test_context();
+        let t = |cmd: &str| RuleTest {
+            tool: "Bash".into(),
+            input: cmd.into(),
+            expect: "match".into(),
+        };
+        let ex = vec![Exception {
+            rule: "KM-NET-001".into(),
+            target: "api.example.com".into(),
+            reason: String::new(),
+        }];
+        let c = test_event(&t("curl https://api.example.com/v1"), &ctx).unwrap();
+        let v = evaluate_with(&packs, &cfg, &c, &ex);
+        assert!(v.excepted.contains(&"KM-NET-001".to_string()), "{v:?}");
+        assert!(!v.rules.iter().any(|r| r.id == "KM-NET-001"));
+        // 다른 호스트는 예외가 아니다
+        let c = test_event(&t("curl https://other.example.net/v1"), &ctx).unwrap();
+        let v = evaluate_with(&packs, &cfg, &c, &ex);
+        assert!(v.rules.iter().any(|r| r.id == "KM-NET-001"));
+        // 비밀 위치와 자기 보호는 예외로 풀리지 않는다
+        let ex = vec![
+            Exception {
+                rule: "KM-FS-003".into(),
+                target: "/home/user/.ssh".into(),
+                reason: String::new(),
+            },
+            Exception {
+                rule: "KM-SLF-001".into(),
+                target: "/home/user/.config/kmttt".into(),
+                reason: String::new(),
+            },
+        ];
+        let c = test_event(&t("cat /home/user/.ssh/id_rsa"), &ctx).unwrap();
+        let v = evaluate_with(&packs, &cfg, &c, &ex);
+        assert!(v.rules.iter().any(|r| r.id == "KM-FS-003"), "{v:?}");
+        let c = test_event(&t("rm /home/user/.config/kmttt/policy.toml"), &ctx).unwrap();
+        let v = evaluate_with(&packs, &cfg, &c, &ex);
+        assert!(v.rules.iter().any(|r| r.id == "KM-SLF-001"), "{v:?}");
     }
 }

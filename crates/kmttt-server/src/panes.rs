@@ -80,6 +80,29 @@ impl Server {
         } else {
             Self::default_cwd()
         };
+        // 프로젝트 프로필(3단계): 명령으로 에이전트 종류를 알 수 있으면 쓰기 경로를 격리 설정에 더한다.
+        let project = crate::learn::project_of(&cwd);
+        if let Some((root, hash)) = &project {
+            st.proj_roots.insert(hash.clone(), root.clone());
+        }
+        let agent_guess = np
+            .command
+            .as_deref()
+            .and_then(|c| c.split_whitespace().next())
+            .map(kmttt_policy::normalize::program_name)
+            .filter(|p| p == "claude" || p == "codex");
+        let proj_profile = match (&project, &agent_guess) {
+            (Some((_, h)), Some(a)) => crate::learn::store().current(h, a).ok().flatten(),
+            _ => None,
+        };
+        let mut sb = self.sandbox_settings();
+        if let Some(pp) = &proj_profile {
+            for w in &pp.fs.writable {
+                if !sb.writable_home.contains(w) {
+                    sb.writable_home.push(w.clone());
+                }
+            }
+        }
         // 격리된 창은 전용 프록시 포트를 쓴다(포트로 창을 알아본다). 열지 못하면 공용 포트.
         let egress = self
             .egress
@@ -94,7 +117,7 @@ impl Server {
             &shell,
             &shell_args,
             Path::new(&cwd),
-            &self.sandbox_settings(),
+            &sb,
             egress,
             &self.opts.kmttt_exe,
         )?;
@@ -173,12 +196,23 @@ impl Server {
             marks: Default::default(),
             egress_port: egress.filter(|port| self.egress.get().is_some_and(|e| e.port != *port)),
             egress_locked: false,
+            project: project.as_ref().map(|x| x.1.clone()),
+            learn_session: format!("{id}@{}", crate::now_ms_pub()),
+            proj_applied: None,
             usage: (0.0, 0, 0),
             hook_at: None,
             fg: None,
             fg_chain: Vec::new(),
         };
         st.panes.insert(id.into(), pane);
+        if let (Some(pp), Some(a)) = (&proj_profile, &agent_guess) {
+            if let Some(e) = self.egress.get() {
+                e.set_pane_extra(&tag, pp.egress.allow.clone());
+            }
+            if let Some(p) = st.panes.get_mut(id) {
+                p.proj_applied = Some((a.clone(), pp.profile.version));
+            }
+        }
         let s = self.clone();
         let pid = id.to_string();
         tokio::spawn(async move { s.pump(pid, rx).await });

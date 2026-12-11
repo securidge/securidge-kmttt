@@ -10,6 +10,7 @@ pub mod injection;
 pub mod measure;
 pub mod normalize;
 pub mod pack;
+pub mod profile;
 pub mod rate;
 pub mod tools;
 
@@ -123,6 +124,11 @@ pub fn classify_action(action: &str) -> ActionClass {
         | "server.stop"
         | "server.reload_config"
         | "policy.reload"
+        | "profile.list"
+        | "profile.learn"
+        | "profile.propose"
+        | "profile.apply"
+        | "profile.rollback"
         | "client.attach"
         | "client.viewport"
         | "pane.redraw"
@@ -424,6 +430,7 @@ impl PolicyEngine {
         legacy: &ToolVerdict,
         canonical: &str,
         marks: Option<&flow::SessionMarks>,
+        exceptions: &[profile::Exception],
     ) -> ActionVerdict {
         use sha2::{Digest, Sha256};
         let started = std::time::Instant::now();
@@ -433,7 +440,7 @@ impl PolicyEngine {
             .collect();
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let c = capability::classify(ev, ctx);
-            let v = pack::evaluate(&self.packs, &self.cfg.action_policy, &c);
+            let v = pack::evaluate_with(&self.packs, &self.cfg.action_policy, &c, exceptions);
             let f = marks
                 .map(|m| m.evaluate(&self.flows, &self.cfg.action_policy, &c))
                 .unwrap_or_default();

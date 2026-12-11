@@ -7,6 +7,7 @@
 mod authz;
 mod filters;
 mod hookwatch;
+mod learn;
 mod listener;
 mod notify_audit;
 mod panes;
@@ -33,6 +34,10 @@ use state::State;
 /// - 같은 창·같은 주소는 10분에 한 번만 남기고, 그 사이 다시 시도한 횟수는 10분 뒤 한 줄로 합친다.
 /// - 단순 차단은 '알림'(화면 알림 없음). 한 창이 10분 안에 서로 다른 주소 8곳 이상에 막히면
 ///   한 번 '경고'로 올린다(주소를 훑는 행동일 수 있으므로).
+pub(crate) fn now_ms_pub() -> i64 {
+    now_ms()
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -757,6 +762,9 @@ pub async fn run(opts: ServerOptions) -> Result<()> {
                             continue;
                         }
                         let caller = s.pane_for_tag(ev.tag.as_deref());
+                        if ev.trusted && !ev.locked {
+                            s.learn_from_egress(&caller, &ev.host);
+                        }
                         if ev.locked {
                             s.emit("policy.egress", &caller, serde_json::json!({"op": "blocked", "host": ev.host, "port": ev.port, "reason": "locked"}));
                         }
@@ -792,6 +800,7 @@ pub async fn run(opts: ServerOptions) -> Result<()> {
         });
     }
 
+    server.load_learning();
     persist::restore(&server);
     let policy_hash = kmttt_redact::fingerprint(&policy_text);
     server.emit(

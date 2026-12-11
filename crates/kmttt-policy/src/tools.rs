@@ -97,8 +97,8 @@ pub const GUARD_ID: &str = "guard:self-tamper";
 /// 목표는 에이전트가 훅 등록이나 정책을 "조용히" 바꾸지 못하게 하는 것이다.
 pub mod guard_paths {
     /// 어떤 방식으로든 건드리면(읽기 포함) 막는 것: 원장(서명 키 포함), 정책 파일, 사용자 룰 팩,
-    /// KMttt 연동을 끄는 명령.
-    pub const ANY_ACCESS: &str = r#"(?i)(kmttt[/\\]+(ledger|policy\.toml|rules\.d)|kmttt(\.exe)?["']?\s+integration\s+uninstall|kmttt(\.exe)?["']?\s+server\s+stop)"#;
+    /// 프로젝트 프로필과 설정 기준값, KMttt 연동을 끄는 명령.
+    pub const ANY_ACCESS: &str = r#"(?i)(kmttt[/\\]+(ledger|policy\.toml|rules\.d|profiles|baseline)|kmttt(\.exe)?["']?\s+integration\s+uninstall|kmttt(\.exe)?["']?\s+server\s+stop)"#;
 
     /// 쓰기·삭제·이동을 막는 설정 파일: 에이전트 훅 등록이 들어 있는 곳.
     /// 읽기는 막지 않는다(에이전트가 설정을 확인하는 것은 정상 작업이다).

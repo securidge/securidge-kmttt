@@ -134,6 +134,12 @@ pub struct PaneInfo {
     /// 외부 접속 잠금 중
     #[serde(default)]
     pub egress_locked: bool,
+    /// 이 창에 적용된 프로젝트 프로필의 판(없으면 None)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_profile: Option<u32>,
+    /// 이 창의 프로젝트를 학습 중
+    #[serde(default)]
+    pub learning: bool,
 }
 
 /// 창 하나의 보호 수준과 점검표.
