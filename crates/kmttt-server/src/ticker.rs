@@ -73,6 +73,101 @@ fn check_hooks(server: &Arc<Server>) {
     }
 }
 
+/// 에이전트 설정 점검(기준값 비교, 위험 설정). 새로 생긴 변경·위험만 알린다.
+pub fn check_posture(
+    server: &Arc<Server>,
+    accept: bool,
+    by: &str,
+) -> kmttt_policy::posture::Report {
+    use kmttt_policy::posture;
+    let roots: Vec<std::path::PathBuf> = server
+        .st
+        .lock()
+        .map(|st| {
+            let mut v: Vec<std::path::PathBuf> = st
+                .panes
+                .values()
+                .filter(|p| p.agent.is_some())
+                .filter_map(|p| p.project.as_ref().and_then(|h| st.proj_roots.get(h)))
+                .map(std::path::PathBuf::from)
+                .collect();
+            v.sort();
+            v.dedup();
+            v
+        })
+        .unwrap_or_default();
+    let loc = posture::Locations::from_env(roots);
+    let r = posture::check(
+        &loc,
+        &posture::baseline_file(&kmttt_core::paths::config_dir()),
+        crate::now_ms_pub(),
+        accept,
+    );
+    let prev = server
+        .st
+        .lock()
+        .ok()
+        .and_then(|st| st.posture.clone())
+        .unwrap_or_default();
+    if accept {
+        server.emit(
+            "policy.posture",
+            by,
+            serde_json::json!({"op": "accept", "items": r.items}),
+        );
+    }
+    let new_changes: Vec<&posture::Change> = r
+        .changes
+        .iter()
+        .filter(|c| !prev.changes.contains(c))
+        .collect();
+    for c in new_changes.iter().take(10) {
+        server.security_event(
+            Severity::Notice,
+            "config.changed",
+            "user",
+            &c.key,
+            &format!(
+                "agent configuration {}: {} (not in the accepted baseline)",
+                c.op, c.key
+            ),
+        );
+    }
+    if new_changes.len() > 10 {
+        server.security_event(
+            Severity::Notice,
+            "config.changed",
+            "user",
+            "",
+            &format!(
+                "{} more agent configuration changes",
+                new_changes.len() - 10
+            ),
+        );
+    }
+    for f in r.findings.iter().filter(|f| !prev.findings.contains(f)) {
+        server.security_event(
+            if f.severity == "critical" {
+                Severity::Critical
+            } else {
+                Severity::Notice
+            },
+            "config.risky_setting",
+            "user",
+            &f.file,
+            &format!("{}: {}", f.id, f.note),
+        );
+    }
+    let changed = prev.changes != r.changes || prev.findings != r.findings || prev.checked_ms == 0;
+    if let Ok(mut st) = server.st.lock() {
+        st.posture = Some(r.clone());
+    }
+    if changed {
+        server.push_snapshot(true);
+    }
+    r
+}
+
 pub async fn run(server: Arc<Server>) {
     let mut tick: u64 = 0;
     let mut iv = tokio::time::interval(Duration::from_millis(500));
@@ -87,6 +182,13 @@ pub async fn run(server: Arc<Server>) {
         // 1분마다(시작 직후 한 번 포함) 에이전트 훅 등록 점검.
         if tick == 2 || tick.is_multiple_of(120) {
             check_hooks(&server);
+        }
+        // 5분마다(시작 직후 한 번 포함) 에이전트 설정 점검. 파일을 읽으므로 따로 돌린다.
+        if tick == 4 || tick.is_multiple_of(600) {
+            let s = server.clone();
+            tokio::task::spawn_blocking(move || {
+                check_posture(&s, false, "kmttt");
+            });
         }
         // 30초마다 지난 세션 흐름 상태를 지우고 외부 접속 잠금을 맞춘다.
         if tick.is_multiple_of(60) {

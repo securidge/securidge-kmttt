@@ -845,6 +845,29 @@ pub async fn call(
                 }
             }
         }
+        "posture.status" => {
+            let r = server.st.lock().ok().and_then(|st| st.posture.clone());
+            Ok(match r {
+                Some(r) => to_json(&r),
+                None => Value::Null,
+            })
+        }
+        "posture.accept" => {
+            // 기준값은 사람만 바꾼다.
+            if conn.caller != Caller::User {
+                return Err(RpcError::new(
+                    kmttt_proto::codes::POLICY_DENIED,
+                    "the configuration baseline can only be accepted by the user",
+                ));
+            }
+            let by = conn.caller.label();
+            let s2 = server.clone();
+            let r =
+                tokio::task::spawn_blocking(move || crate::ticker::check_posture(&s2, true, &by))
+                    .await
+                    .map_err(|_| RpcError::internal("posture"))?;
+            Ok(to_json(&r))
+        }
         "control.snapshot" => Ok(to_json(&server.control_snapshot())),
         "audit.status" => {
             if b(p, "verify", false) {

@@ -531,6 +531,11 @@ impl Server {
             would_block_today: st.would_block_today,
             action_policy: self.action_policy_status(),
             hooks: st.hooks.clone(),
+            posture: st
+                .posture
+                .as_ref()
+                .map(|r| serde_json::to_value(r).unwrap_or_default())
+                .unwrap_or_default(),
         }
     }
 

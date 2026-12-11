@@ -133,6 +133,12 @@ OUT=$(echo "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cat ~/.config/
 check "agents cannot touch the profile folder (exit 2)" 'echo "$OUT" | grep -q "rc=2"'
 "$K" policy profile learn --dir "$ACWD" --stop >/dev/null 2>&1
 
+echo "== agent configuration check"
+check "the configuration check runs and reports tracked items" 'wait_for 10 "$K policy posture --json 2>/dev/null | grep -q \"\\\"items\\\"\""'
+"$K" pane run "$A" "$K policy posture --accept > $T/agentposture.txt 2>&1" >/dev/null
+check "an agent pane cannot accept the configuration baseline" 'wait_for 5 "grep -qi \"only be accepted by the user\\|denied by policy\" $T/agentposture.txt"'
+check "the user can accept the configuration baseline" '"$K" policy posture --accept --json | grep -q "\"changes\": \[\]"'
+
 echo "== F4 restricted sandbox (Landlock)"
 mkdir -p "$T/proj"
 # /tmp는 restricted에서도 쓰기 허용(설계)이므로 바깥 경로는 저장소 안에 둔다.

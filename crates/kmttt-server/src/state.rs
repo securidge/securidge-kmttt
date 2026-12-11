@@ -243,6 +243,8 @@ pub struct State {
     /// 학습 중인 (프로젝트-에이전트) → 학습 기록
     pub learn: HashMap<String, kmttt_policy::profile::LearnLog>,
     pub learn_dirty: bool,
+    /// 마지막 에이전트 설정 점검 결과
+    pub posture: Option<kmttt_policy::posture::Report>,
     /// 프로젝트 해시 → 저장소 루트(메모리에만, 화면 표시용)
     pub proj_roots: HashMap<String, String>,
     /// (프로젝트-에이전트) → 현재 프로필 캐시(적용·되돌리기 때 비운다)

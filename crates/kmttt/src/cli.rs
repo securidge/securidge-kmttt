@@ -441,6 +441,14 @@ pub enum PolicyCmd {
     /// 학습 모드와 프로젝트 프로필(사람만 바꿀 수 있다)
     #[command(subcommand)]
     Profile(ProfileCmd),
+    /// 에이전트 설정 점검: 기준값 대비 변경(설정, MCP 서버, 스킬)과 위험 설정
+    Posture {
+        /// 지금 상태를 새 기준값으로 승인한다
+        #[arg(long)]
+        accept: bool,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand, Debug)]

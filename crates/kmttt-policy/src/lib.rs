@@ -10,6 +10,7 @@ pub mod injection;
 pub mod measure;
 pub mod normalize;
 pub mod pack;
+pub mod posture;
 pub mod profile;
 pub mod rate;
 pub mod tools;
@@ -129,6 +130,7 @@ pub fn classify_action(action: &str) -> ActionClass {
         | "profile.propose"
         | "profile.apply"
         | "profile.rollback"
+        | "posture.accept"
         | "client.attach"
         | "client.viewport"
         | "pane.redraw"

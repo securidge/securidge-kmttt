@@ -609,6 +609,61 @@ async fn policy(s: &str, pc: PolicyCmd) -> Result<i32> {
                 eprintln!("wrote {}", p.display());
             }
         }
+        PolicyCmd::Posture { accept, json } => {
+            let c = existing(s).await?;
+            let r = if accept {
+                c.call("posture.accept", json!({})).await?
+            } else {
+                match c.call("posture.status", json!({})).await? {
+                    Value::Null => {
+                        eprintln!("not checked yet; try again in a few seconds");
+                        return Ok(1);
+                    }
+                    v => v,
+                }
+            };
+            if json {
+                print(&r);
+            } else {
+                let changes = r["changes"].as_array().cloned().unwrap_or_default();
+                let findings = r["findings"].as_array().cloned().unwrap_or_default();
+                println!(
+                    "{} items tracked, {} changes since the accepted baseline, {} risky settings",
+                    r["items"],
+                    changes.len(),
+                    findings.len()
+                );
+                for c in &changes {
+                    println!(
+                        "  {:<8} {}",
+                        c["op"].as_str().unwrap_or(""),
+                        c["key"].as_str().unwrap_or("")
+                    );
+                }
+                for f in &findings {
+                    println!(
+                        "  [{}] {} — {} ({})",
+                        f["severity"].as_str().unwrap_or(""),
+                        f["id"].as_str().unwrap_or(""),
+                        f["note"].as_str().unwrap_or(""),
+                        f["file"].as_str().unwrap_or("")
+                    );
+                }
+                if !changes.is_empty() && !accept {
+                    println!("review the changes, then run `kmttt policy posture --accept` to accept them");
+                }
+            }
+            return Ok(
+                if r["findings"]
+                    .as_array()
+                    .is_some_and(|f| f.iter().any(|x| x["severity"] == "critical"))
+                {
+                    2
+                } else {
+                    0
+                },
+            );
+        }
         PolicyCmd::Profile(pc) => {
             let dir_of = |d: Option<String>| -> Result<String> {
                 let d = match d {

@@ -357,6 +357,9 @@ pub struct ControlSnapshot {
     /// 에이전트 훅 등록 상태(1분마다 점검)
     #[serde(default)]
     pub hooks: Vec<AgentHookStatus>,
+    /// 에이전트 설정 상태 점검(기준값 대비 변경, 위험 설정). 아직 점검 전이면 null.
+    #[serde(default)]
+    pub posture: serde_json::Value,
 }
 
 /// 에이전트 하나의 KMttt 훅 등록 상태.

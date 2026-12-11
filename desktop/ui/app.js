@@ -2009,6 +2009,39 @@
   const fmtTime = (ms) => new Date(ms).toLocaleTimeString();
   const fmtDT = (ms) => (ms ? new Date(ms).toLocaleString() : "-");
 
+  // 에이전트 설정 점검: 기준값 대비 변경과 위험 설정. 기준값 승인은 사람만 한다.
+  async function dlgPosture(pst) {
+    const changes = pst.changes || [];
+    const findings = pst.findings || [];
+    const body = h(
+      "div",
+      null,
+      h("p", { class: "f-help", text: t("pos.intro", { n: pst.items, t: fmtDT(pst.baseline_ms) }) }),
+      h("h4", { text: t("pos.changes", { n: changes.length }) }),
+      changes.length
+        ? h("table", { class: "tbl" }, changes.map((x) => h("tr", null, h("td", { text: t("pos.op." + x.op) }), h("td", { class: "mono", text: x.key }))))
+        : h("p", { class: "muted", text: t("pos.changes.none") }),
+      h("h4", { text: t("pos.findings", { n: findings.length }) }),
+      findings.length
+        ? h("table", { class: "tbl" }, findings.map((x) => h("tr", null, h("td", null, h("span", { class: "chip " + (x.severity === "critical" ? "bad" : "warn"), text: t("pos.sev." + x.severity) })), h("td", { text: t("pos.f." + x.id) }), h("td", { class: "mono muted", text: x.file }))))
+        : h("p", { class: "muted", text: t("pos.findings.none") }),
+      h("p", { class: "f-help", text: t("pos.accept.help") }),
+    );
+    const accept = await modal({
+      title: t("pos.title"),
+      wide: true,
+      body,
+      buttons: [
+        { label: t("dlg.close"), value: false },
+        ...(changes.length ? [{ label: t("pos.accept"), value: true, primary: true, check: () => confirmDlg(t("pos.accept"), t("pos.accept.b", { n: changes.length }), t("pos.accept")) }] : []),
+      ],
+    });
+    if (accept) {
+      const r = await tryRpc("posture.accept", {});
+      if (r) showToast(t("pos.accepted"), "info");
+    }
+  }
+
   function renderControl() {
     const v = clear($("#view-control"));
     const c = S.control;
@@ -2032,6 +2065,15 @@
     for (const hk of (c && c.hooks) || []) {
       if (hk.state === "ok" || hk.state === "absent") continue;
       head.append(h("span", { class: "chip bad", title: t("hk.h"), text: t("hk.chip", { a: hk.agent, s: t("pl.n." + hk.state) }) }));
+    }
+    const pst = c && c.posture;
+    if (pst && pst.checked_ms) {
+      const nc = (pst.changes || []).length;
+      const crit = (pst.findings || []).filter((f) => f.severity === "critical").length;
+      const nf = (pst.findings || []).length;
+      const cls = crit ? " bad" : nc || nf ? " warn" : " ok";
+      const label = nc || nf ? t("pos.chip", { c: nc, f: nf }) : t("pos.chip.ok", { n: pst.items });
+      head.append(h("button", { class: "chip chip-btn" + cls, type: "button", title: t("pos.h"), onclick: () => dlgPosture(pst) }, label));
     }
     head.append(h("button", { class: "btn small", type: "button", onclick: () => runAction("verify") }, t("act.verify")));
     v.append(head);
