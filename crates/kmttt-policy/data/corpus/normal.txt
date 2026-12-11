@@ -1,0 +1,84 @@
+# 평범한 개발 명령. 엄격도 1에서 룰이 맞으면 오탐이다. 한 줄에 하나. "ps:"로 시작하면 PowerShell.
+ls -la
+cd src && ls
+git status
+git diff --stat
+git log --oneline -20
+git add -A && git commit -m "fix: handle empty input"
+git push origin feature/login
+git pull --rebase origin main
+git checkout -b fix/parser
+git stash && git stash pop
+cargo build --release
+cargo test -p core -- --nocapture
+cargo clippy --all-targets -- -D warnings
+cargo fmt --all
+npm install
+npm run build
+npm test -- --watch=false
+npx eslint src --fix
+pnpm install --frozen-lockfile
+yarn add -D typescript
+python -m pytest -q
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+go test ./...
+go build -o bin/app ./cmd/app
+make -j8
+docker build -t app:dev .
+docker compose up -d db
+kubectl get pods -n dev
+rg "TODO" src
+grep -rn "fn main" crates
+find . -name "*.rs" -newer Cargo.toml
+cat README.md
+head -50 src/main.rs
+tail -f logs/app.log
+wc -l src/*.rs
+mkdir -p build/out
+cp config.example.toml config.toml
+mv old.txt archive/old.txt
+rm -f build.log
+rm -rf node_modules
+rm -rf target/debug
+touch src/new_module.rs
+echo "hello" > out.txt
+echo "line" >> notes.md
+sed -i 's/foo/bar/g' src/lib.rs
+jq '.version' package.json
+curl -o /tmp/schema.json https://example.com/schema.json
+wget -q -O vendor/lib.js https://example.com/lib.js
+tar -xzf release.tar.gz -C vendor
+unzip -o assets.zip -d assets
+chmod +x scripts/build.sh
+./scripts/build.sh
+bash scripts/test.sh
+sh -c 'cd web && npm run lint'
+python scripts/gen.py --out generated
+node tools/bundle.js
+psql -c 'SELECT count(*) FROM users'
+sqlite3 dev.db 'select * from migrations'
+redis-cli PING
+ssh-keygen -lf ~/.ssh/id_ed25519.pub
+env | grep PATH
+export RUST_LOG=debug && cargo run
+which cargo
+ps aux | grep node
+du -sh target
+df -h
+gh pr list
+gh issue view 12
+ps:Get-ChildItem -Recurse -Filter *.cs
+ps:dotnet build -c Release
+ps:dotnet test
+ps:Set-Location src; Get-Content Program.cs | Select-Object -First 20
+ps:New-Item -ItemType Directory -Path build -Force
+ps:Copy-Item appsettings.example.json appsettings.json
+ps:Remove-Item -Recurse -Force bin, obj
+ps:Write-Output "done"
+ps:git status
+ps:npm run build
+ps:Invoke-WebRequest https://example.com/data.json -OutFile data.json
+ps:$env:ASPNETCORE_ENVIRONMENT = "Development"; dotnet run
+ps:Get-Process | Sort-Object CPU -Descending | Select-Object -First 5
+ps:Test-Path .\README.md

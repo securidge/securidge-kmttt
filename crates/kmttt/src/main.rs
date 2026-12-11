@@ -1,5 +1,6 @@
 //! `kmttt` — Securidge KMttt (Trusted Terminal Tracker)의 단일 실행 파일.
 
+mod audit_stats;
 mod cli;
 mod cmd;
 mod integrations;

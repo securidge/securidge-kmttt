@@ -1002,7 +1002,13 @@ pub(crate) fn post_process(run: &mut Run<'_>, idx: usize, depth: u8) {
                 run.cwd = None;
             }
         }
-        "eval" | "source" | "." => run.opaque(OpaqueReason::Eval),
+        "eval" => run.opaque(OpaqueReason::Eval),
+        // 이름이 정해진 파일을 읽어 실행하는 것은 그 파일이 갓 쓴 것일 때만 해석 불가로 본다.
+        "source" | "." => match c.args.first().and_then(|a| a.lit()) {
+            Some(f) if !is_fresh(run, f) => {}
+            Some(_) => run.opaque(OpaqueReason::FreshScript),
+            None => run.opaque(OpaqueReason::Eval),
+        },
         p if is_shell(p) => {
             // N5: sh -c "…" 의 본문을 다시 파싱한다.
             let mut i = 0;
@@ -1259,9 +1265,10 @@ mod tests {
 
     #[test]
     fn n13_eval_source() {
-        for s in ["eval \"$X\"", "eval ls", "source ./env.sh", ". ./x"] {
+        for s in ["eval \"$X\"", "eval ls", "source $F", ". \"$(get)\""] {
             assert!(n(s).opaque.contains(&OpaqueReason::Eval), "{s}");
         }
+        assert!(n("source ./env.sh").opaque.is_empty());
     }
 
     #[test]

@@ -231,14 +231,24 @@ impl<'s> Walker<'s> {
             return false;
         }
         if n.is_error() {
+            if self
+                .absorbed
+                .iter()
+                .any(|&(a, b)| a <= n.start_byte() && n.end_byte() <= b)
+            {
+                return true;
+            }
             let mut c = n.walk();
             let kids: Vec<Node> = n.children(&mut c).collect();
             if kids.is_empty() {
                 return false;
             }
             for ch in kids {
-                if STRUCTURAL.contains(&ch.kind()) && !ch.has_error() {
-                    continue;
+                if STRUCTURAL.contains(&ch.kind()) {
+                    if !ch.has_error() || self.errors_absorbed(ch) {
+                        continue;
+                    }
+                    return false;
                 }
                 let inside = self
                     .absorbed
@@ -527,6 +537,18 @@ impl<'s> Walker<'s> {
                     }
                 }
                 if let Some(v) = find_kind(n, "variable") {
+                    // `$HOME\.ssh\x`: 변수로 시작하는 맨단어(문법은 멤버 접근·오류로 끊는다)
+                    if v.start_byte() == n.start_byte() {
+                        let end = self.bare_end(n.end_byte());
+                        let whole =
+                            String::from_utf8_lossy(&self.src[v.start_byte()..end]).into_owned();
+                        if !whole.contains(['(', ')', '{', '}', '[', ']', ','])
+                            && whole.contains(['\\', '/'])
+                        {
+                            self.absorbed.push((v.end_byte(), end));
+                            return self.expand_text(run, &whole, true);
+                        }
+                    }
                     if self.text(n).trim() == self.text(v).trim() {
                         if let Some(w) = self.extended_word(run, n) {
                             return w;
@@ -1077,6 +1099,9 @@ mod tests {
         assert_eq!(args(&x, 0), ["C:\\Users\\u\\.ssh\\id_rsa"]);
         let x = n("$a = 'rm'; & $a x");
         assert_eq!(x.commands.last().unwrap().program, "remove-item");
+        let x = n("gc $HOME\\.ssh\\id_rsa");
+        assert_eq!(args(&x, 0), ["C:\\Users\\u\\.ssh\\id_rsa"]);
+        assert!(x.parse_ok);
         let x = n("ri $unknown");
         assert!(x.commands[0].args[0].is_opaque());
     }

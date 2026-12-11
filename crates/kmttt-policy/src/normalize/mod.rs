@@ -381,3 +381,34 @@ mod tests {
         assert_eq!(program_name("C:\\Windows\\System32\\cmd.EXE"), "cmd");
     }
 }
+
+#[cfg(test)]
+mod fuzz_tests {
+    use super::*;
+
+    /// 결정적 의사 난수 입력으로 두 정규화기가 패닉 없이 제한 시간 안에 끝나는지 본다.
+    #[test]
+    fn random_inputs_do_not_panic_or_hang() {
+        let alphabet: Vec<char> = "abcdefrm -/\\$(){}[]<>|&;'\"`~*?!#=%@^,.:\n\t0123456789xyzIEX"
+            .chars()
+            .collect();
+        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let ctx = Context::default();
+        for _ in 0..3000 {
+            let len = (next() % 120) as usize;
+            let s: String = (0..len)
+                .map(|_| alphabet[(next() % alphabet.len() as u64) as usize])
+                .collect();
+            let t0 = std::time::Instant::now();
+            let _ = normalize_bash(&s, &ctx);
+            let _ = normalize_powershell(&s, &ctx);
+            assert!(t0.elapsed() < std::time::Duration::from_secs(2), "{s:?}");
+        }
+    }
+}

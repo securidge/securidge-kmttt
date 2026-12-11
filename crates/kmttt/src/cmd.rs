@@ -562,6 +562,22 @@ async fn audit(s: &str, au: AuditCmd) -> Result<i32> {
             }
             Ok(if v["verify"]["ok"] == true { 0 } else { 5 })
         }
+        AuditCmd::Stats { dir, hours, json } => {
+            let dir = dir.unwrap_or_else(|| paths::ledger_dir(s));
+            let v =
+                kmttt_ledger::verify::export(&dir, &kmttt_ledger::ExportOptions { decrypt: true })?;
+            let since = hours.map(|h| kmttt_proto::now_ms() - (h as i64) * 3_600_000);
+            let stats = crate::audit_stats::collect(
+                v["records"].as_array().map(|a| a.as_slice()).unwrap_or(&[]),
+                since,
+            );
+            if json {
+                println!("{}", serde_json::to_string_pretty(&stats)?);
+            } else {
+                print!("{}", crate::audit_stats::table(&stats));
+            }
+            Ok(0)
+        }
         AuditCmd::Status => {
             let c = existing(s).await?;
             print(&c.call("audit.status", json!({"verify": true})).await?);
@@ -593,12 +609,63 @@ async fn policy(s: &str, pc: PolicyCmd) -> Result<i32> {
                 eprintln!("wrote {}", p.display());
             }
         }
+        PolicyCmd::Measure { strictness, json } => {
+            let st = strictness.unwrap_or_else(|| {
+                kmttt_policy::PolicyConfig::load(&paths::policy_file())
+                    .map(|c| c.action_policy.strictness)
+                    .unwrap_or(1)
+            });
+            let m = kmttt_policy::measure::run(st.clamp(1, 4));
+            if json {
+                print(&serde_json::to_value(&m)?);
+            } else {
+                println!("strictness {}", m.strictness);
+                println!(
+                    "bypass corpus: {}/{} detected ({:.1}%)",
+                    m.bypass_total - m.bypass_missed.len(),
+                    m.bypass_total,
+                    m.detection_rate() * 100.0
+                );
+                println!(
+                    "normal corpus: {} commands, {} would block ({:.1}%), {} with any rule hit",
+                    m.normal_total,
+                    m.normal_would_block.len(),
+                    m.false_positive_rate() * 100.0,
+                    m.normal_rule_hits.len()
+                );
+                println!(
+                    "session flow corpus: {}/{} detected",
+                    m.flow_total - m.flow_missed.len(),
+                    m.flow_total
+                );
+                for x in m
+                    .bypass_missed
+                    .iter()
+                    .chain(&m.normal_would_block)
+                    .chain(&m.flow_missed)
+                {
+                    println!("  - {x}");
+                }
+                println!("max evaluation time: {} µs", m.max_eval_us);
+            }
+        }
         PolicyCmd::Check => {
             let text = std::fs::read_to_string(paths::policy_file()).unwrap_or_default();
             match kmttt_policy::PolicyConfig::parse(&text) {
-                Ok(c) => print(
-                    &json!({"ok": true, "rules": c.rule.len(), "tool_rules": c.tool_rule.len()}),
-                ),
+                Ok(c) => {
+                    let (packs, bad) = kmttt_policy::pack::load_user_packs(&paths::rules_dir());
+                    print(&json!({
+                        "ok": bad.is_empty(),
+                        "rules": c.rule.len(),
+                        "tool_rules": c.tool_rule.len(),
+                        "action_policy": {"mode": c.action_policy.mode.as_str(), "strictness": c.action_policy.strictness, "score_threshold": c.action_policy.score_threshold},
+                        "user_packs": packs.iter().map(|p| p.pack.id.clone()).collect::<Vec<_>>(),
+                        "invalid_packs": bad.iter().map(|(f, e)| json!({"file": f.display().to_string(), "error": e})).collect::<Vec<_>>(),
+                    }));
+                    if !bad.is_empty() {
+                        return Ok(2);
+                    }
+                }
                 Err(e) => {
                     eprintln!("policy.toml: {e}");
                     return Ok(2);

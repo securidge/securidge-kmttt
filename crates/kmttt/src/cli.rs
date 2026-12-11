@@ -403,6 +403,17 @@ pub enum AuditCmd {
         #[arg(long)]
         decrypt: bool,
     },
+    /// 행동 정책 판정 통계(policy.verdict 기록 집계): 판정·룰·행동 분류별 건수, 차단 예정 수, 평가 시간
+    Stats {
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// 최근 N시간만(기본: 전체)
+        #[arg(long)]
+        hours: Option<u64>,
+        /// JSON으로 출력
+        #[arg(long)]
+        json: bool,
+    },
     /// 서버가 보는 무결성 상태
     Status,
     /// 기록 폴더 경로
@@ -417,8 +428,16 @@ pub enum PolicyCmd {
     Path,
     /// 주석이 달린 기본 policy.toml을 만든다(이미 있으면 그대로)
     Init,
-    /// policy.toml 문법 검사
+    /// policy.toml 문법 검사(사용자 룰 팩 rules.d 포함)
     Check,
+    /// 내장 코퍼스로 행동 정책의 탐지율·오탐을 잰다(강제 모드로 올리기 전 확인)
+    Measure {
+        /// 엄격도 1-4(기본 policy.toml 값)
+        #[arg(long)]
+        strictness: Option<u8>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand, Debug)]

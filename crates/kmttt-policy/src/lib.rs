@@ -7,6 +7,7 @@ pub mod action;
 pub mod capability;
 pub mod flow;
 pub mod injection;
+pub mod measure;
 pub mod normalize;
 pub mod pack;
 pub mod rate;

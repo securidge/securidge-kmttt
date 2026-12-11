@@ -485,6 +485,22 @@ fn classify_commands(
                         .detail(k)
                         .target(&abs(cand)),
                 );
+            } else if is_shell_or_interpreter(p) && w.len() < 8192 {
+                // 한 줄 스크립트(python -c "open('.env')") 안의 경로 조각
+                for tok in
+                    w.split(|ch: char| ch.is_whitespace() || "'\"(),;=`<>|&{}[]".contains(ch))
+                {
+                    if tok.len() > 2 {
+                        if let Some(k) = secret_kind(tok) {
+                            caps.push(
+                                Capability::new("fs.touch.secret")
+                                    .class("secret")
+                                    .detail(k)
+                                    .target(&abs(tok)),
+                            );
+                        }
+                    }
+                }
             }
         }
         for r in &c.redirects {
@@ -981,6 +997,21 @@ fn classify_commands(
         if n.opaque.contains(&normalize::OpaqueReason::Eval) {
             caps.push(Capability::new("exec.remote_code").detail("eval"));
         }
+    }
+    // bash <(curl …): 셸이 받은 스크립트가 내려받은 내용
+    let has_dl = n.commands.iter().any(|c| {
+        matches!(
+            c.program.as_str(),
+            "curl" | "wget" | "invoke-webrequest" | "invoke-restmethod"
+        )
+    });
+    if has_dl
+        && n.commands.iter().any(|c| {
+            is_shell_or_interpreter(&c.program)
+                && c.args.iter().any(|a| matches!(a, Word::Opaque { prefix } if prefix.is_empty() || prefix.starts_with("/dev/fd")))
+        })
+    {
+        caps.push(Capability::new("exec.remote_code").detail("process_substitution"));
     }
     if n.opaque.contains(&normalize::OpaqueReason::FreshScript)
         && caps.iter().any(|c| c.id == "net.egress")
