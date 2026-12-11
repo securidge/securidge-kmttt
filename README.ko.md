@@ -16,6 +16,8 @@ KMttt가 도움이 되었다면 [개발을 후원](https://github.com/sponsors/k
 
 **멀티플렉서.** 세션 › 워크스페이스 › 탭 › 창 구조이고, ID는 `w1`, `w1:t1`, `w1:p2` 형식이며 에이전트 이름을 별칭으로 씁니다. 분리·재접속(`ctrl+b q`), 마우스 선택·스크롤·경계선 끌어 크기 조절, 재시작 후 레이아웃 복원, git worktree 워크스페이스, 플러그인, SSH 원격을 지원합니다.
 
+**여러 에이전트와 함께 일하기(1.5.0).** 관제 탭 맨 위에 에이전트 작업 보드(창마다 상태와 에이전트가 OSC 7501로 직접 알린 진행 상태, Claude Code 에이전트 팀 작업 목록을 읽기 전용 칸반으로)와 보안 보드가 나란히 보입니다. 충돌 레이더는 두 에이전트가 작업 폴더를 넘어 같은 파일을 바꾸면 알려 줍니다. 창마다 다른 계정 프로필로 에이전트를 돌릴 수 있고, 한 회사의 사용 한도가 바닥나면 고칠 수 있는 요약과 함께 다른 회사 에이전트로 작업을 넘길 수 있습니다. 계정 전환과 작업 넘기기는 사람이 고를 때만 일어납니다.
+
 **에이전트 상태 감지.** 다섯 상태(`working`, `blocked`, `done`, `idle`, `unknown`)를 전면 프로세스와 화면 아래쪽으로 판단합니다. 판단 규칙은 바꿔 끼울 수 있는 TOML 매니페스트입니다. 훅 신호가 있으면 화면 추정보다 우선하고, `kmttt agent explain`으로 근거를 볼 수 있습니다.
 
 **보안 통제**
@@ -26,7 +28,7 @@ KMttt가 도움이 되었다면 [개발을 후원](https://github.com/sponsors/k
 | F2 | 기록 | 세션마다 추가 전용 JSONL에 SHA-256 해시 체인과 Ed25519 서명 체크포인트를 남깁니다. `kmttt audit verify`로 서버 없이 검증하며, 파일이나 syslog로 사본을 보낼 수 있습니다. |
 | F3 | 마스킹 | 내장 비밀 규칙 20종과 엔트로피 검사를 씁니다. 한 번 잡은 값과 서버 환경 변수 중 비밀로 보이는 값도 배웁니다. `pane read`, 기록, 저장 이력은 항상 마스킹됩니다. |
 | F4 | 격리 | 창마다 프로필을 고릅니다: `none`, `restricted`(Linux Landlock, macOS `sandbox-exec`, Windows Job Object 제한), `container`(docker/podman), `wsl`. `restricted`에서는 외부 TCP 연결을 허용 목록 프록시로만 보냅니다(Linux 6.7+, macOS). |
-| F5 | 훅 | Claude Code `PreToolUse` 훅으로 위험한 도구 호출(`rm -rf /`, `curl … \| sh`, force-push, `.env`·SSH 키 읽기 등)을 막습니다. Codex `notify`는 관찰만 합니다. |
+| F5 | 훅과 행동 정책 | Claude Code·Codex 훅이 도구 호출마다 에이전트 행동 정책 엔진에 묻습니다. bash·PowerShell 명령을 정규화하고 행동(넓은 범위 삭제, 외부 업로드, 비밀 읽기 등)으로 분류한 뒤, 세션 흐름을 보고 OWASP CRS 방식의 이상 점수로 판정합니다. 기본은 관찰(기록하고 "차단 예정" 표시)이며, 명백히 위험한 호출(`rm -rf /`, `curl … \| sh`, force-push, `.env`·SSH 키 읽기 등)을 막는 내장 규칙은 그대로 차단합니다. 학습 모드는 프로젝트별 예외를 제안하고, 적용은 사람만 합니다. |
 
 **관제 센터**(`ctrl+b d` 또는 `kmttt --control`): 모든 머신의 모든 에이전트를 상태, 격리 수준, 차단 건수, CPU·메모리와 함께 보여 줍니다. 승인 대기열, 보안 이벤트, 에이전트 간 메시지, 도구 호출, 기록 무결성도 한 화면에 있습니다. `kmttt console`은 같은 화면을 로컬 웹 페이지로 엽니다(127.0.0.1 전용, 무작위 토큰, `--allow-actions` 없이는 읽기 전용).
 
@@ -168,9 +170,10 @@ Windows에서는 `Get-FileHash <파일>`로 나온 값을 `SHA256SUMS.txt`의 �
 
 - **빌드**: 모든 릴리스 파일은 이 저장소의 소스에서 GitHub Actions(`.github/workflows/release.yml`)가 만듭니다.
 - **minisign**: 모든 릴리스 파일의 해시를 담은 `SHA256SUMS.txt`를 프로젝트의 minisign 키로 서명합니다([내려받은 파일 확인](#내려받은-파일-확인)).
-- **Windows 코드 서명**: Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org). SignPath Foundation 서명이 붙은 Windows 파일에 해당하며, 그 파일의 게시자는 "SignPath Foundation"으로 표시됩니다.
-- **역할**: 작성자·검토자(Committers and reviewers) — [김광모(@kkmkkmzz)](https://github.com/kkmkkmzz). 승인자(Approvers) — [김광모(@kkmkkmzz)](https://github.com/kkmkkmzz). 서명 요청은 릴리스마다 승인자가 직접 승인합니다.
-- **개인정보(Privacy policy)**: 이 프로그램은 사용자나 설치·운영하는 사람이 직접 요청한 경우가 아니면 다른 네트워크 시스템으로 어떤 정보도 보내지 않습니다. 텔레메트리가 없습니다. 네트워크를 쓰는 기능은 사용자가 실행한 것뿐입니다(`kmttt update`, 플러그인 설치, SSH 원격, 웹 콘솔). KMttt 안에서 돌리는 AI 에이전트(Claude Code, Codex 등)는 별개의 프로그램이며 각자의 개인정보 처리방침을 따릅니다.
+- **빌드 출처 증명**: 릴리스 파일에 GitHub Actions의 SLSA 빌드 출처 증명을 붙입니다. `gh attestation verify <파일> --repo securidge/securidge-kmttt`로 확인할 수 있습니다.
+- **코드 서명 인증서 없음**: Windows·macOS 파일은 코드 서명 인증서로 서명하지 않습니다. 처음 실행할 때 Windows SmartScreen이나 macOS Gatekeeper가 경고할 수 있습니다. 실행 전에 `SHA256SUMS.txt`와 minisign 서명으로 파일을 확인하세요.
+- **역할**: 작성자·검토자·릴리스 승인자 — [김광모(@kkmkkmzz)](https://github.com/kkmkkmzz).
+- **개인정보(Privacy policy)**: 이 프로그램은 사용자나 설치·운영하는 사람이 직접 요청한 경우가 아니면 다른 네트워크 시스템으로 어떤 정보도 보내지 않습니다. 텔레메트리가 없습니다. 네트워크를 쓰는 기능은 사용자가 실행하거나 켠 것뿐입니다(`kmttt update`, 플러그인 설치, SSH 원격, 웹 콘솔, 기본으로 꺼져 있는 판정 웹훅). KMttt 안에서 돌리는 AI 에이전트(Claude Code, Codex 등)는 별개의 프로그램이며 각자의 개인정보 처리방침을 따릅니다.
 - **제거**: [사용 가이드 13장](docs/USER_GUIDE.ko.md#13-제거하기)에 제거 방법이 있습니다.
 
 ## 취약점 신고

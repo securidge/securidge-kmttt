@@ -16,6 +16,8 @@ If KMttt helps you, consider [sponsoring its development](https://github.com/spo
 
 **Multiplexer.** Session › workspace › tab › pane, with IDs such as `w1`, `w1:t1`, `w1:p2` and agent names as aliases. Detach and attach (`ctrl+b q`), mouse focus, scrolling and border-drag resize, layout restore after a restart, git worktree workspaces, plugins and SSH remotes.
 
+**Working with several agents (1.5.0).** The Control tab opens with an agent work board (each pane's state and the progress the agent itself reports over OSC 7501, plus Claude Code agent team task lists as a read-only board) next to a security board. A conflict radar warns when two agents change the same file across worktrees. Each pane can run its agent under its own account profile, and when one vendor's usage limit runs low you can hand the work to another vendor's agent with an editable summary. Switching and handoffs only happen when you choose them.
+
 **Agent awareness.** Five states (`working`, `blocked`, `done`, `idle`, `unknown`), worked out from the foreground process and the bottom of the screen using TOML manifests that you can replace. Hook signals override screen guesses. `kmttt agent explain` shows the evidence behind a state.
 
 **Security controls**
@@ -26,7 +28,7 @@ If KMttt helps you, consider [sponsoring its development](https://github.com/spo
 | F2 | Ledger | Append-only JSONL with a SHA-256 hash chain and Ed25519-signed checkpoints, one per session. `kmttt audit verify` checks it offline. It can also mirror to a file or syslog. |
 | F3 | Redaction | Twenty built-in secret rules plus an entropy check. It also learns values it has already caught and secret-looking server environment variables. `pane read`, the ledger and saved history are always redacted. |
 | F4 | Sandbox | Per-pane profiles: `none`, `restricted` (Landlock on Linux, `sandbox-exec` on macOS, Job Object limits on Windows), `container` (docker/podman), `wsl`. In `restricted`, outbound TCP can reach only an allowlist proxy (Linux 6.7+, macOS). |
-| F5 | Hooks | Claude Code `PreToolUse` hooks can block dangerous tool calls (`rm -rf /`, `curl … \| sh`, force-push, reading `.env` or SSH keys, …). Codex `notify` is observe-only. |
+| F5 | Hooks and Action Policy | Claude Code and Codex hooks send each tool call to the Agent Action Policy Engine: it normalizes bash and PowerShell commands, classifies them (broad deletion, uploads, reading secrets, …), tracks session flows and scores them with OWASP CRS-style anomaly scoring. The default is observe (record and mark "would block"); built-in rules for clearly dangerous calls (`rm -rf /`, `curl … \| sh`, force-push, reading `.env` or SSH keys) keep blocking. Learning mode proposes per-project exceptions that only you can apply. |
 
 **Control Center** (`ctrl+b d` or `kmttt --control`): every agent on every machine with state, sandbox, blocked count, CPU and memory, plus the approval queue, security events, agent-to-agent messages, tool calls and ledger integrity on one screen. `kmttt console` serves the same view as a local web page (127.0.0.1 only, random token, read-only unless you pass `--allow-actions`).
 
@@ -168,9 +170,10 @@ On Windows: `Get-FileHash <file>` and compare with the line in `SHA256SUMS.txt`.
 
 - **Build**: every release file is built from the source in this repository by GitHub Actions (`.github/workflows/release.yml`).
 - **minisign**: `SHA256SUMS.txt`, which lists the hash of every release file, is signed with the project's minisign key ([Verifying a download](#verifying-a-download)).
-- **Windows code signing**: Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org). This applies to Windows files that carry a SignPath Foundation signature; their publisher is shown as "SignPath Foundation".
-- **Roles**: Committers and reviewers — [Kwangmo Kim (@kkmkkmzz)](https://github.com/kkmkkmzz). Approvers — [Kwangmo Kim (@kkmkkmzz)](https://github.com/kkmkkmzz). Each signing request is approved by an approver for every release.
-- **Privacy policy**: This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. There is no telemetry. The only features that use the network are ones you run yourself (`kmttt update`, plugin install, SSH remotes, the local web console). The AI agents you run inside KMttt (Claude Code, Codex, …) are separate programs with their own privacy policies.
+- **Build provenance**: release files carry SLSA build provenance attestations from GitHub Actions. Check one with `gh attestation verify <file> --repo securidge/securidge-kmttt`.
+- **No code signing certificate**: Windows and macOS files are not signed with a code signing certificate, so Windows SmartScreen and macOS Gatekeeper may warn on first launch. Verify the file with `SHA256SUMS.txt` and its minisign signature before running it.
+- **Roles**: Committer, reviewer and release approver — [Kwangmo Kim (@kkmkkmzz)](https://github.com/kkmkkmzz).
+- **Privacy policy**: This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. There is no telemetry. The only features that use the network are ones you run or turn on yourself (`kmttt update`, plugin install, SSH remotes, the local web console, and the decision webhook, which is off by default). The AI agents you run inside KMttt (Claude Code, Codex, …) are separate programs with their own privacy policies.
 - **Uninstall**: see [section 13 of the user guide](docs/USER_GUIDE.md#13-uninstall).
 
 ## Reporting a vulnerability

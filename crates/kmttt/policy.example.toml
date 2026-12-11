@@ -85,3 +85,26 @@ process_limit = 512
 # treated as agents. Process names listed here that appear in the lineage before the
 # service mark the caller as a person/automation instead, e.g. a CI runner.
 # trusted_launchers = ["Runner.Listener"]
+
+# Agent Action Policy Engine (UI label: Action Policy).
+# Each tool call from a hooked agent is normalized, classified into capabilities
+# (e.g. fs.delete.broad, net.upload) and scored by rule packs with OWASP CRS-style
+# anomaly scoring: critical 5, error 4, warning 3, notice 2. A call whose total
+# reaches score_threshold "would block".
+[action_policy]
+# observe (default): record and show "would block", never block
+# enforce: block calls that reach the threshold
+# off: skip the engine (the built-in tool rules above still apply)
+mode = "observe"
+# 1 (default) to 4. Higher values evaluate more rules and raise more false positives.
+strictness = 1
+score_threshold = 5
+# Per-rule mode, e.g. enforce one rule while the rest stay in observe:
+# [action_policy.rules]
+# "KM-FS-001" = "enforce"
+# "KM-NET-003" = "off"
+
+# Your own rule packs: put *.toml files in the rules.d folder next to this file.
+# A pack has [pack] id/description/version and [[rule]] entries with
+# id, capability, severity, strictness, title_ko, title_en and [[rule.test]] cases.
+# A pack whose tests fail is not loaded and is reported in the Control tab.

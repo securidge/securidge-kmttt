@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.0 — 2026-12-11
+
+- 관제 탭(이전 "통합 관제"): 에이전트 작업 보드(창별 상태, 에이전트가 알린 진행 상태, Claude Code 에이전트 팀 작업 칸반)와 보안 보드(승인 대기, 차단·차단 예정, 알림)를 나란히 보여 줍니다 / Control center: an agent work board (pane states, progress reported by agents, Claude Code agent team task board) next to a security board (pending approvals, blocked and would-block calls, alerts)
+- 에이전트 충돌 레이더: 두 에이전트가 같은 저장소의 다른 작업 폴더나 같은 폴더에서 같은 파일을 바꾸면 알려 줍니다 / Agent conflict radar: warns when two agents change the same file in different worktrees of one repository or in the same folder
+- 창별 계정 프로필: 창마다 다른 Claude Code·Codex 계정으로 시작하고, 창 머리에서 계정 확인·로그인·로그아웃을 합니다. 자동 계정 전환은 없습니다 / Per-pane account profiles: start Claude Code or Codex with a different account per pane and check, sign in or sign out from the pane header; there is no automatic switching
+- 작업 넘기기(바통 터치): 사용 한도가 기준 아래로 떨어지면 고칠 수 있는 작업 요약과 함께 다른 회사 에이전트로 작업을 넘깁니다. 언제나 사람이 확인합니다 / Handoff: when a usage limit runs low, hand the work to another vendor's agent with an editable summary, always after your confirmation
+- OSC 7501 프로그램 상태: 에이전트가 직접 알린 상태·진행률·메시지를 화면 추측보다 먼저 쓰고, 기능 질의에 답합니다 / OSC 7501 program status: state, progress and messages reported by the agent take precedence over screen guesses, and the feature query is answered
+- 에이전트 행동 정책 엔진: bash·PowerShell 정규화, 행동 분류, 세션 흐름, OWASP CRS 방식의 이상 점수, 관찰(기본)·강제·끔 모드, 사용자 룰 팩(`rules.d`). Codex도 훅으로 연동합니다 / Agent Action Policy Engine: bash and PowerShell normalization, capability classification, session flows, OWASP CRS-style anomaly scoring, observe (default) / enforce / off modes and user rule packs (`rules.d`); Codex now connects through hooks
+- 학습 모드와 프로젝트 프로필: 정상 작업에서 필요한 주소·경로·룰 예외를 제안하고, 사람이 골라 적용·되돌립니다 / Learning mode and project profiles: proposes hosts, paths and rule exceptions seen in normal work; you choose what to apply and can roll back
+- 에이전트 설정 점검: 설정·스킬·MCP 설정의 해시를 기준값과 비교하고 위험 설정을 알려 줍니다 / Agent configuration check: compares hashes of settings, skills and MCP settings with a baseline and flags risky settings
+- 판정 기록 내보내기: OCSF Detection Finding 파일과 https 웹훅(기본 끔, 명령 원문 제외, HMAC 서명) / Decision export: OCSF Detection Finding file and https webhook (off by default, no command text, HMAC signature)
+- 릴리스: GitHub Actions를 커밋 SHA로 고정하고 SLSA 빌드 출처 증명을 붙입니다. README의 코드 서명 안내를 실제와 맞게 고쳤습니다(코드 서명 인증서 없음, minisign으로 확인) / Release: GitHub Actions pinned to commit SHAs and SLSA build provenance attached; the README code signing section now matches reality (no code signing certificate; verify with minisign)
+
+자세한 내용은 [릴리스 노트](docs/releases/v1.5.0.md)를 보세요. See the [release notes](docs/releases/v1.5.0.md).
+
 ## 1.3.6 — 2026-12-11
 
 - 보안: Claude Code 2.1.295 이상에서 PreToolUse 훅을 `"onFailure": "block"`으로 등록해, 훅이 실패하면 도구 호출을 막습니다. 낮은 버전이면 넣지 않고 `integration status`가 `hooks_fail_open`으로 알려 줍니다 / Security: with Claude Code 2.1.295 or later the PreToolUse hook is registered with `"onFailure": "block"`, so a failing hook blocks the tool call; with older versions it is left out and `integration status` reports `hooks_fail_open`

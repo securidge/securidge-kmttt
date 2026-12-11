@@ -126,6 +126,16 @@ Run `kmttt integration uninstall codex` to remove the integration and restore th
 
 If an integration does not seem to work, run `kmttt integration status`. Each integration shows a reason code (`reason`) and a short explanation (`reason_text`): for example `config_unreadable` (the settings file cannot be read, such as a permissions problem), `config_invalid` (its contents are not valid), `notify_other_program` (Codex `notify` points at another program) or `chain_target_missing` (the program connected with `--chain` cannot be found). `ok` means it is working. The reason fields never include paths, program names or arguments.
 
+### Account profiles per pane
+
+Each pane can run Claude Code or Codex under its own account.
+
+1. In the AI usage panel, click **[👤 Accounts]** → **Add profile**, enter a name (letters, digits, `-`, `_`) and choose Claude Code or Codex. KMttt creates a separate config folder for the profile and registers its hooks there.
+2. In **[Launch agent]**, choose the profile under **Account**.
+3. The pane header shows the account (for example `👤 work`). Click it to see whether it is signed in, and to **Sign in** or **Sign out**. For Claude Code this sends `/login` or `/logout` to the agent. Codex cannot switch accounts while running: exit Codex first, and KMttt runs `codex login` or `codex logout` at the shell prompt.
+
+Accounts change only when you choose. KMttt never switches accounts by itself, for example to get around a usage limit. [Remove from list] keeps the profile's folder and sign-in data.
+
 ## 6. Answering approval requests
 
 When an agent in one pane tries to run a command in, type into, or read **another pane**, KMttt asks a person first. This stops an agent that was tricked by a prompt injection from tampering with your other work.
@@ -202,9 +212,25 @@ No integration is needed for this usage display. KMttt reads the latest usage sa
 
 `kmttt usage` prints the same data as JSON.
 
+### Hand off work when a limit runs low
+
+When a Claude Code or Codex usage limit drops to the handoff threshold (10% by default) and that agent is running, the alert bar shows **[Hand off]**. Change the threshold, or turn the suggestion off, with **[⇄ Handoff]** in the AI usage panel. You can also open it at any time with **[Hand off]** there.
+
+1. Choose **From pane** (the agent that is running out) and **To pane**. Only panes running another vendor's agent are listed; you can also start a new one in the same folder. Panes with the same vendor under another account are never offered.
+2. KMttt drafts a **work summary**: folder, branch, changed files, recent tool calls, open team tasks and the last lines of the terminal. Secrets are masked. Edit it as you like.
+3. Click **[Confirm and hand off]**. The summary is sent to the receiving agent as a prompt. The audit log records the handoff (which panes, how long) but not the text.
+
 ## 8. Control center and audit log
 
-**Control center** (Ctrl+Shift+O) shows every pane as a card, agents waiting for input first, with state, isolation level, CPU and memory, blocked calls, the last line, and [Show pane] / [Send prompt].
+**Control center** (Ctrl+Shift+O) opens with two boards side by side, and below them every pane as a card (agents waiting for input first) with state, isolation level, CPU and memory, blocked calls, the last line, and [Show pane] / [Send prompt].
+
+- **Agent work**: one line per agent with its state and, when the agent reports it, its progress, title and message (OSC 7501, see below). If you use Claude Code agent teams, each team's task list appears as a To do / In progress / Done board. The board is read-only.
+- **Security**: approvals waiting for you, blocked and would-block tool calls, and alerts (file conflicts, agent configuration changes, critical events).
+- The header shows the audit log status, blocks today, the Action Policy mode and the agent configuration check. Click a chip for details.
+
+**Conflict radar.** Every 30 seconds KMttt looks at what each agent pane has changed in git (uncommitted changes and commits on its branch). When two agents change the same file, in different worktrees of one repository or in the same folder, the pane header shows **⚠ conflicts** and the Security board lists the file and panes. Merge or split the work before both finish.
+
+**Status reported by the agent (OSC 7501).** An agent that supports the OSC 7501 program status sequence can tell KMttt directly that it is working, waiting, done or failed, with progress and a short message. KMttt prefers this over reading the screen, shows the progress in the pane header, and answers the sequence's feature query so the agent knows it is understood. A "sign-in needed" report puts a **Sign-in needed** button in the pane header that opens the account dialog.
 
 ![Control center](images/desktop/overview.png)
 
@@ -216,7 +242,7 @@ At the top of the audit log you can filter by severity (info, warning, critical)
 
 ## 9. Settings
 
-[⚙ Settings] (Ctrl+,) has five tabs. Saving reloads the server right away; if the server rejects the new settings, the file is restored and the reason is shown. **Changes that weaken security** (Ask → Allow, Restricted isolation → No isolation, a lower log level, new allowed domains) are listed in red and confirmed again.
+[⚙ Settings] (Ctrl+,) has six tabs. Saving reloads the server right away; if the server rejects the new settings, the file is restored and the reason is shown. **Changes that weaken security** (Ask → Allow, Restricted isolation → No isolation, a lower log level, new allowed domains) are listed in red and confirmed again.
 
 | Tab | What you can change |
 | --- | --- |
@@ -225,6 +251,7 @@ At the top of the audit log you can filter by severity (info, warning, critical)
 | Isolation | Default isolation level for new panes, allowed domains and ports, memory and process limits |
 | Audit log & masking | Log level (full / metadata / off), encryption, copies to another file or syslog |
 | Connection & alerts | Session name, notifications, approve/deny from the web console |
+| Action policy | Mode (observe / enforce / off), strictness 1–4, per-rule mode, and learning mode with per-project profiles (see below) |
 
 [Edit settings file] opens the raw `config.toml` / `policy.toml`; saving runs the same checks as the server.
 
@@ -250,6 +277,22 @@ The X button on the KMttt window asks whether to [Hide to tray] or [Quit]. This 
 - Right-click the tray icon for [Open KMttt] and [Quit].
 - Check [Remember my choice] or set it in Settings → General → Close button (X) to stop the question.
 - Starting KMttt again while it sits in the tray brings back the existing window instead of opening a second one.
+
+### Action policy
+
+The Agent Action Policy Engine checks each tool call that Claude Code or Codex reports through its hooks. It normalizes bash and PowerShell commands, classifies what the call does (for example a broad deletion, an upload or reading a secret file), follows the session (for example a secret read followed by an upload) and adds up rule scores in the OWASP CRS style (critical 5, error 4, warning 3, notice 2; threshold 5).
+
+- **Observe** (default): nothing extra is blocked. Calls that reach the threshold are marked **would block** in Recent tool calls, so you can see what enforcing would change.
+- **Enforce**: those calls are blocked. **Off**: the engine is skipped.
+- The built-in rules that blocked clearly dangerous calls before 1.5.0 keep blocking in every mode.
+- Approval dialogs show what the engine saw: capabilities, matched rules, score and session state.
+- Codex: KMttt registers its hooks in `hooks.json`. Codex runs new hooks only after you trust them once with `/hooks` in Codex.
+
+**Learning mode.** Turn learning on for a project in the Action policy tab. KMttt collects the hosts, home-folder write paths and recurring rule hits that agents need in normal work there, and proposes items seen in at least two sessions. You choose which items to apply; each apply creates a new profile version (v1, v2, …) that you can roll back. Secret files and the self-protection rule can never become exceptions. The same commands exist on the command line: `kmttt policy profile list|learn|propose|apply|rollback`.
+
+**Agent configuration check.** KMttt keeps hashes of Claude Code and Codex settings, skills, MCP server settings and account profile folders, and tells you when they change or contain risky settings (hooks disabled, permission prompts skipped, full access without approval, MCP packages without a pinned version). Review and accept the new state from the chip in the Control center header, or with `kmttt policy posture --accept`. The first check takes the current state as the baseline.
+
+**Exporting decisions.** In `config.toml`, `[ledger] ocsf_file = "…"` appends decisions as OCSF Detection Findings (JSON Lines) and `webhook_url = "https://…"` sends them to a webhook. Both are off by default; only `https` is accepted, and command text is never included. Set `KMTTT_WEBHOOK_SECRET` to add an HMAC-SHA256 signature header (`X-KMttt-Signature`).
 
 ## 10. Keyboard shortcuts
 

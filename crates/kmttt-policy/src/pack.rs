@@ -478,10 +478,11 @@ mod tests {
             );
         }
         assert_eq!(packs[0].rule.len(), 22);
-        // 공개 문자열에 금지어가 없다.
+        // 공개 문자열에 쓰지 않기로 한 제품 분류 용어가 없다(소스에도 남지 않게 뒤집어 적는다).
         let text = include_str!("../data/core_pack.toml").to_ascii_lowercase();
-        for banned in ["waf", "firewall", "방화벽"] {
-            assert!(!text.contains(banned));
+        for rev in ["faw", "llawerif", "벽화방"] {
+            let banned: String = rev.chars().rev().collect();
+            assert!(!text.contains(&banned));
         }
     }
 
