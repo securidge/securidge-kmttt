@@ -125,6 +125,11 @@ jobs:
   publish:
     needs: [build, desktop]
     runs-on: ubuntu-latest
+    # 빌드 출처 증명(SLSA build provenance): GitHub OIDC 토큰으로 서명해 저장소의 증명 목록에 올린다.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: tag name
@@ -159,6 +164,13 @@ jobs:
             echo "::warning::MINISIGN_SECRET_KEY is not set — release is unsigned and 'kmttt update' will refuse it"
           fi
           ls -l
+      # 내려받은 파일이 이 저장소의 이 워크플로에서 만들어졌는지 확인할 수 있게 한다:
+      #   gh attestation verify <파일> --repo securidge/securidge-kmttt
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: |
+            dist/kmttt-*
+            dist/SHA256SUMS.txt
       - name: release notes
         shell: bash
         run: |
