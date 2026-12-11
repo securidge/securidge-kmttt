@@ -443,6 +443,29 @@ impl Server {
         }
     }
 
+    /// 읽지 못한 사용자 룰 팩을 보안 이벤트로 알린다(그 팩은 쓰지 않는다).
+    pub fn report_pack_errors(self: &Arc<Self>) {
+        let errs = self
+            .policy
+            .lock()
+            .map(|p| p.pack_errors.clone())
+            .unwrap_or_default();
+        for (f, e) in errs {
+            let name = f
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let e: String = e.chars().take(300).collect();
+            self.security_event(
+                kmttt_proto::Severity::Notice,
+                "policy.pack_invalid",
+                "user",
+                "",
+                &format!("{name}: {e}"),
+            );
+        }
+    }
+
     /// 설정·정책·매니페스트·마스킹 규칙을 다시 읽는다.
     pub fn reload_config(self: &Arc<Self>) -> Result<Value> {
         let cfg = Config::load(&paths::config_file())?;
@@ -459,11 +482,13 @@ impl Server {
             e.set_allow(policy.sandbox.effective_egress_allow());
         }
         *self.cfg.write().map_err(|_| anyhow::anyhow!("lock"))? = cfg;
-        *self.policy.lock().map_err(|_| anyhow::anyhow!("lock"))? = PolicyEngine::new(policy);
+        *self.policy.lock().map_err(|_| anyhow::anyhow!("lock"))? =
+            PolicyEngine::new(policy).with_user_packs(&paths::rules_dir());
         *self.redactor.write().map_err(|_| anyhow::anyhow!("lock"))? = redactor;
         *self.detector.write().map_err(|_| anyhow::anyhow!("lock"))? = detector;
         *self.plugins.write().map_err(|_| anyhow::anyhow!("lock"))? =
             plugins::load_all(&paths::plugins_dir());
+        self.report_pack_errors();
         let hash = kmttt_redact::fingerprint(&policy_text);
         self.emit(
             "config.reload",
@@ -551,7 +576,7 @@ pub async fn run(opts: ServerOptions) -> Result<()> {
         started: Instant::now(),
         machine: hostname(),
         cfg: RwLock::new(cfg),
-        policy: Mutex::new(PolicyEngine::new(policy)),
+        policy: Mutex::new(PolicyEngine::new(policy).with_user_packs(&paths::rules_dir())),
         redactor,
         detector: RwLock::new(detector),
         ledger,
@@ -565,6 +590,7 @@ pub async fn run(opts: ServerOptions) -> Result<()> {
         notify_audit: Mutex::new(notify_audit::Gate::default()),
         stopping: std::sync::atomic::AtomicBool::new(false),
     });
+    server.report_pack_errors();
 
     // 이그레스 프록시: 거부된 연결은 보안 이벤트로.
     let (eg_tx, mut eg_rx) = tokio::sync::mpsc::unbounded_channel();

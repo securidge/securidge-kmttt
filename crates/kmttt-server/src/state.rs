@@ -66,6 +66,8 @@ pub struct Pane {
     pub fg_chain: Vec<String>,
     /// OS 차원의 pane 묶음(Windows Job Object). 부모를 끊은 자손도 여기로 식별한다.
     pub job: Option<std::sync::Arc<kmttt_pty::reaper::PaneJob>>,
+    /// 이 pane의 에이전트가 이번 세션에 쓴 파일(절대 경로, 최대 512개). 방금 쓴 스크립트 실행 판별용.
+    pub fresh_paths: std::collections::BTreeSet<String>,
 }
 
 pub struct ClientRt {
@@ -119,6 +121,8 @@ pub struct State {
     pub flows: VecDeque<Flow>,
     pub tools: VecDeque<ToolCall>,
     pub blocked_today: u64,
+    /// 관찰 모드에서 차단 예정이었던 호출 수(오늘)
+    pub would_block_today: u64,
     /// pane별 아직 기록하지 않은 출력(바이트 수, 텍스트)
     pub out_acc: HashMap<String, (u64, String)>,
     /// 서버가 실행한 플러그인 프로세스 → 플러그인 이름

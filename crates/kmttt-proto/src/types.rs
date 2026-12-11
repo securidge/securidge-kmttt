@@ -250,6 +250,18 @@ pub struct ToolCall {
     pub tool: String,
     pub summary: String,
     pub decision: String,
+    /// 행동 정책 분류(예: fs.touch.secret)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
+    /// 룰 팩 점수 합
+    #[serde(default)]
+    pub score: u32,
+    /// 맞은 룰 id
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
+    /// 관찰 모드에서 강제였다면 막혔을 호출("차단 예정")
+    #[serde(default)]
+    pub would_block: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -276,6 +288,28 @@ pub struct ControlSnapshot {
     pub integrity: IntegrityStatus,
     pub blocked_today: u64,
     pub version: String,
+    /// 관찰 모드에서 "차단 예정"이었던 호출 수(오늘)
+    #[serde(default)]
+    pub would_block_today: u64,
+    /// 행동 정책 엔진 상태
+    #[serde(default)]
+    pub action_policy: ActionPolicyStatus,
+}
+
+/// 행동 정책 엔진 설정 요약(화면 표시용).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ActionPolicyStatus {
+    /// observe, enforce, off
+    pub mode: String,
+    pub strictness: u8,
+    pub threshold: u32,
+    /// 평가하는 룰 수(엄격도 이하)
+    pub rules_active: u32,
+    /// 그중 강제 모드 룰 수
+    pub rules_enforce: u32,
+    pub user_packs: u32,
+    /// 읽지 못한 사용자 팩 수
+    pub pack_errors: u32,
 }
 
 /// 이벤트 구독으로 오는 알림 한 건.

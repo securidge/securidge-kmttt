@@ -92,6 +92,11 @@ pub fn policy_file() -> PathBuf {
     config_dir().join("policy.toml")
 }
 
+/// 사용자 룰 팩 폴더(행동 정책 엔진).
+pub fn rules_dir() -> PathBuf {
+    config_dir().join("rules.d")
+}
+
 pub fn machines_file() -> PathBuf {
     config_dir().join("machines.toml")
 }

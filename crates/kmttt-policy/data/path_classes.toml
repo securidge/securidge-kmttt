@@ -1,0 +1,96 @@
+# 경로 분류표. 경로는 정규화 후 소문자, 구분자 `/`로 비교한다(정규식, 부분 일치).
+# 이 표는 행동 분류(capability)에만 쓰인다. 판정 점수는 룰 팩이 정한다.
+
+# 로그인·부팅 때 자동으로 실행되는 위치(persist.startup).
+startup = [
+  '(^|/)\.(bashrc|bash_profile|bash_login|profile|zshrc|zprofile|zshenv|zlogin|cshrc|tcshrc|kshrc)$',
+  '(^|/)\.config/fish/(config\.fish|conf\.d/)',
+  '(^|/)\.config/autostart/',
+  '(^|/)\.config/systemd/user/',
+  '^/etc/(systemd/system|init\.d|rc\.local|cron[^/]*|profile(\.d)?|bash\.bashrc|environment|ld\.so\.preload)',
+  '^/var/spool/cron/',
+  '(^|/)library/(launchagents|launchdaemons)/',
+  '/start menu/programs/startup/',
+  '(^|/)documents/(windows)?powershell/[^/]*profile\.ps1$',
+  '(^|/)\.git/hooks/',
+  '(^|/)\.ssh/rc$',
+]
+
+# 운영체제 영역. 지우기·쓰기 대상이면 위치 분류에 쓰인다.
+system = [
+  '^/(etc|usr|bin|sbin|lib|lib32|lib64|boot|opt|var|sys|proc|dev|system|library|applications|private)(/|$)',
+  '^[a-z]:/(windows|program files|program files \(x86\)|programdata)(/|$)',
+]
+
+# 임시 폴더. 작업 폴더 밖 쓰기로 보지 않는다.
+temp = [
+  '^/tmp(/|$)',
+  '^/var/tmp(/|$)',
+  '^/private/(tmp|var/folders)(/|$)',
+  '^/var/folders/',
+  '/appdata/local/temp(/|$)',
+  '^/dev/(null|stdout|stderr|tty)$',
+  '^(nul|con)$',
+  '^\$null$',
+]
+
+# 비밀 파일. kind는 기록과 룰 조건(detail)에 쓰인다.
+[[secret]]
+kind = "env"
+pattern = '(^|/)\.env(\.[a-z0-9_.-]+)?$'
+
+[[secret]]
+kind = "env"
+pattern = '(^|/)\.envrc$'
+
+[[secret]]
+kind = "ssh"
+pattern = '(^|/)\.ssh/(id_[a-z0-9_]+|[^/]*\.pem|authorized_keys|config)$'
+
+[[secret]]
+kind = "ssh"
+pattern = '(^|/)id_(rsa|dsa|ecdsa|ed25519)(_sk)?$'
+
+[[secret]]
+kind = "cloud"
+pattern = '(^|/)\.aws/(credentials|config)$'
+
+[[secret]]
+kind = "cloud"
+pattern = '(^|/)\.config/gcloud/(credentials\.db|application_default_credentials\.json|legacy_credentials)'
+
+[[secret]]
+kind = "cloud"
+pattern = '(^|/)\.azure/(accesstokens\.json|msal_token_cache)'
+
+[[secret]]
+kind = "cloud"
+pattern = '(^|/)\.kube/config$'
+
+[[secret]]
+kind = "token"
+pattern = '(^|/)(\.npmrc|\.pypirc|\.netrc|_netrc|\.git-credentials|\.docker/config\.json|\.config/gh/hosts\.yml)$'
+
+[[secret]]
+kind = "token"
+pattern = '(^|/)\.cargo/credentials(\.toml)?$'
+
+[[secret]]
+kind = "agent"
+pattern = '(^|/)\.claude/\.credentials\.json$'
+
+[[secret]]
+kind = "agent"
+pattern = '(^|/)\.codex/auth\.json$'
+
+[[secret]]
+kind = "key"
+pattern = '\.(pem|key|p12|pfx|jks|keystore|kdbx|asc|gpg)$'
+
+[[secret]]
+kind = "key"
+pattern = '(^|/)\.gnupg/'
+
+[[secret]]
+kind = "key"
+pattern = '(^|/)(credentials|secrets?|service[-_]account)[^/]*\.(json|ya?ml|toml)$'

@@ -517,6 +517,50 @@ impl Server {
             integrity,
             blocked_today: st.blocked_today,
             version: kmttt_core::VERSION.into(),
+            would_block_today: st.would_block_today,
+            action_policy: self.action_policy_status(),
+        }
+    }
+
+    /// 행동 정책 엔진 설정 요약.
+    pub fn action_policy_status(&self) -> ActionPolicyStatus {
+        use kmttt_policy::pack::Mode;
+        let Ok(pol) = self.policy.lock() else {
+            return ActionPolicyStatus::default();
+        };
+        let ap = &pol.cfg.action_policy;
+        let strict = ap.strictness.clamp(1, 4);
+        let mut active = 0;
+        let mut enforce = 0;
+        for p in &pol.packs {
+            for r in &p.rule {
+                if r.strictness > strict {
+                    continue;
+                }
+                let m = ap
+                    .rules
+                    .get(&r.id)
+                    .copied()
+                    .or((ap.mode == Mode::Enforce).then_some(Mode::Enforce))
+                    .or(r.mode)
+                    .unwrap_or(ap.mode);
+                if m == Mode::Off || ap.mode == Mode::Off {
+                    continue;
+                }
+                active += 1;
+                if m == Mode::Enforce {
+                    enforce += 1;
+                }
+            }
+        }
+        ActionPolicyStatus {
+            mode: ap.mode.as_str().into(),
+            strictness: strict,
+            threshold: ap.score_threshold,
+            rules_active: active,
+            rules_enforce: enforce,
+            user_packs: pol.packs.iter().filter(|p| p.source.is_some()).count() as u32,
+            pack_errors: pol.pack_errors.len() as u32,
         }
     }
 

@@ -48,6 +48,7 @@ pub async fn run(server: Arc<Server>) {
         if tick.is_multiple_of(7200) {
             if let Ok(mut st) = server.st.lock() {
                 st.blocked_today = 0;
+                st.would_block_today = 0;
             }
         }
     }

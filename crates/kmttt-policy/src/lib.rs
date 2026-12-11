@@ -4,8 +4,10 @@
 //! 판정 결과: allow / deny / ask(사람 승인 필요).
 
 pub mod action;
+pub mod capability;
 pub mod injection;
 pub mod normalize;
+pub mod pack;
 pub mod rate;
 pub mod tools;
 
@@ -288,6 +290,8 @@ pub struct PolicyConfig {
     pub disable_builtin_tool_rules: bool,
     pub sandbox: SandboxPolicy,
     pub identify: IdentifyPolicy,
+    /// 에이전트 행동 정책 엔진(행동 분류 + 룰 팩 점수)
+    pub action_policy: pack::ActionPolicyConfig,
 }
 
 /// 호출자 식별 보정.
@@ -317,6 +321,10 @@ impl PolicyConfig {
                 "unknown sandbox profile '{p}'"
             );
         }
+        anyhow::ensure!(
+            (1..=4).contains(&cfg.action_policy.strictness),
+            "action_policy.strictness must be 1-4"
+        );
         Ok(cfg)
     }
 
@@ -354,6 +362,26 @@ pub struct PolicyEngine {
     pub cfg: PolicyConfig,
     tool_rules: Vec<tools::CompiledToolRule>,
     rates: RateLimiter,
+    /// 내장 + 사용자 룰 팩
+    pub packs: Vec<pack::Pack>,
+    /// 읽지 못한 사용자 팩(파일, 사유)
+    pub pack_errors: Vec<(std::path::PathBuf, String)>,
+}
+
+/// 행동 정책 엔진의 판정(기존 도구 규칙과 합친 결과).
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct ActionVerdict {
+    pub classified: capability::Classified,
+    pub pack: pack::PackVerdict,
+    /// 최종 판정
+    pub decision: Option<Decision>,
+    /// guard, tool_rule, builtin, pack, default, fallback
+    pub decided_by: String,
+    pub eval_ms: u64,
+    /// 정규화 원문(마스킹 전) JSON의 SHA-256
+    pub input_sha256: String,
+    /// 새 엔진이 실패해 기존 판정으로 대신했을 때의 사유
+    pub error: Option<String>,
 }
 
 impl PolicyEngine {
@@ -363,7 +391,90 @@ impl PolicyEngine {
             cfg,
             tool_rules,
             rates: RateLimiter::default(),
+            packs: pack::builtin_packs(),
+            pack_errors: Vec::new(),
         }
+    }
+
+    /// 사용자 룰 팩 폴더(`rules.d`)를 더한다. 잘못된 팩은 `pack_errors`에 남기고 쓰지 않는다.
+    pub fn with_user_packs(mut self, dir: &std::path::Path) -> Self {
+        let (ok, bad) = pack::load_user_packs(dir);
+        self.packs.extend(ok);
+        self.pack_errors = bad;
+        self
+    }
+
+    /// 도구 호출 하나를 행동 정책 엔진으로 판정한다. `legacy`는 기존 도구 규칙 판정이다.
+    ///
+    /// - 기존 규칙이 거부면 거부(보호 규칙·내장 규칙은 항상 강제).
+    /// - 사용자가 명시한 허용 규칙에 맞으면 허용하고, 룰 팩 결과는 기록만 한다.
+    /// - 룰 팩이 강제 모드에서 기준 점수를 넘으면 거부.
+    /// - 새 엔진에서 패닉이 나면 기존 판정을 그대로 쓴다(fallback).
+    pub fn evaluate_action(
+        &self,
+        ev: &action::ActionEvent,
+        ctx: &capability::ClassifyContext,
+        legacy: &ToolVerdict,
+        canonical: &str,
+    ) -> ActionVerdict {
+        use sha2::{Digest, Sha256};
+        let started = std::time::Instant::now();
+        let input_sha256: String = Sha256::digest(canonical.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let c = capability::classify(ev, ctx);
+            let v = pack::evaluate(&self.packs, &self.cfg.action_policy, &c);
+            (c, v)
+        }));
+        let legacy_by = if legacy.rule_id.starts_with("guard:") {
+            "guard"
+        } else if legacy.rule_id.starts_with("builtin:") {
+            "builtin"
+        } else if legacy.rule_id == "default" {
+            "default"
+        } else {
+            "tool_rule"
+        };
+        let mut out = ActionVerdict {
+            input_sha256,
+            ..Default::default()
+        };
+        match run {
+            Ok((c, v)) => {
+                out.classified = c;
+                let user_allow = legacy_by == "tool_rule" && legacy.decision == Decision::Allow;
+                let (d, by) = if legacy.decision == Decision::Deny {
+                    (Decision::Deny, legacy_by)
+                } else if user_allow {
+                    (Decision::Allow, "tool_rule")
+                } else if v.block {
+                    (Decision::Deny, "pack")
+                } else if legacy.decision == Decision::Ask {
+                    (Decision::Ask, legacy_by)
+                } else {
+                    (
+                        Decision::Allow,
+                        if v.rules.is_empty() {
+                            "default"
+                        } else {
+                            "pack"
+                        },
+                    )
+                };
+                out.pack = v;
+                out.decision = Some(d);
+                out.decided_by = by.into();
+            }
+            Err(_) => {
+                out.decision = Some(legacy.decision);
+                out.decided_by = "fallback".into();
+                out.error = Some("action policy evaluation failed; legacy rules applied".into());
+            }
+        }
+        out.eval_ms = started.elapsed().as_millis() as u64;
+        out
     }
 
     /// 호출 하나를 판정한다. 호출 수 제한은 여기서 함께 센다.

@@ -1148,16 +1148,44 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
     let summary: String = server.redact(&input).chars().take(240).collect();
     let mut decision = "allow".to_string();
     let mut reason = String::new();
+    // 업체와 무관한 형태로 바꾼다. 실패해도 기존 규칙 판정은 그대로 한다.
+    let action_ev = kmttt_policy::action::parse_hook(&agent, &event, &payload).ok();
     let state = match event.as_str() {
         "PreToolUse" | "pre" => {
-            let v = server
+            let ctx = classify_context(server, &pane, action_ev.as_ref());
+            let (v, av) = server
                 .policy
                 .lock()
-                .map(|pol| pol.evaluate_tool_json(&agent, &tool, &input_v, &input))
+                .map(|pol| {
+                    let v = pol.evaluate_tool_json(&agent, &tool, &input_v, &input);
+                    let av = action_ev
+                        .as_ref()
+                        .map(|ev| pol.evaluate_action(ev, &ctx, &v, &input));
+                    (v, av)
+                })
                 .map_err(|_| RpcError::internal("lock"))?;
-            reason = format!("{} ({})", v.reason, v.rule_id);
+            let first = av.as_ref().and_then(|a| a.decision).unwrap_or(v.decision);
+            let decided_by = av
+                .as_ref()
+                .map(|a| a.decided_by.clone())
+                .unwrap_or_else(|| "fallback".into());
+            reason = if decided_by == "pack" && first == Decision::Deny {
+                let a = av.as_ref().map(|a| &a.pack);
+                let ids: Vec<String> = a
+                    .map(|p| p.rules.iter().map(|r| r.id.clone()).collect())
+                    .unwrap_or_default();
+                format!(
+                    "action policy score {}/{} ({})",
+                    a.map(|p| p.enforce_score).unwrap_or(0),
+                    a.map(|p| p.threshold).unwrap_or(0),
+                    ids.join(", ")
+                )
+            } else {
+                format!("{} ({})", v.reason, v.rule_id)
+            };
             let label = conn.caller.label();
-            let final_d = match v.decision {
+            let mut approval: Option<(bool, u64)> = None;
+            let final_d = match first {
                 Decision::Allow => Decision::Allow,
                 Decision::Deny => Decision::Deny,
                 Decision::Ask => {
@@ -1166,24 +1194,26 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
                         .lock()
                         .map(|x| x.cfg.defaults.ask_timeout_secs)
                         .unwrap_or(120);
-                    if server
+                    let t0 = Instant::now();
+                    let ok = server
                         .ask(
                             &label,
                             &format!("tool:{tool}"),
                             &pane,
-                            &format!("{summary}  — {}", v.reason),
+                            &format!("{summary}  — {reason}"),
                             timeout,
                             None,
                         )
-                        .await
-                    {
+                        .await;
+                    approval = Some((ok, t0.elapsed().as_millis() as u64));
+                    if ok {
                         Decision::Allow
                     } else {
                         Decision::Deny
                     }
                 }
             };
-            decision = if v.decision == Decision::Ask {
+            decision = if first == Decision::Ask {
                 format!("ask→{}", final_d.as_str())
             } else {
                 final_d.as_str().into()
@@ -1203,7 +1233,25 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
                     &format!("{tool}: {summary} — {reason}"),
                 );
             }
+            let (caps, score, rules, would_block) = match &av {
+                Some(a) => (
+                    a.classified
+                        .capabilities
+                        .iter()
+                        .map(|c| c.id.clone())
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .into_iter()
+                        .collect(),
+                    a.pack.score,
+                    a.pack.rules.iter().map(|r| r.id.clone()).collect(),
+                    a.pack.would_block && final_d != Decision::Deny,
+                ),
+                None => (Vec::new(), 0, Vec::new(), false),
+            };
             if let Ok(mut st) = server.st.lock() {
+                if would_block {
+                    st.would_block_today += 1;
+                }
                 st.push_tool(ToolCall {
                     ts_ms: now_ms(),
                     pane: pane.clone(),
@@ -1211,11 +1259,98 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
                     tool: tool.clone(),
                     summary: summary.clone(),
                     decision: decision.clone(),
+                    capabilities: caps,
+                    score,
+                    rules,
+                    would_block,
                 });
+            }
+            let record = verdict_record(
+                &agent,
+                "pre",
+                action_ev.as_ref(),
+                &tool,
+                &summary,
+                av.as_ref(),
+                &decided_by,
+                final_d,
+                &decision,
+                approval,
+                matches!(final_d, Decision::Deny).then(|| conn.caller.label()),
+            );
+            server.emit("policy.verdict", &pane, record);
+            if let Some(a) = &av {
+                if let Some(e) = &a.error {
+                    server.security_event(
+                        Severity::Notice,
+                        "policy.engine_error",
+                        &label,
+                        &pane,
+                        e,
+                    );
+                }
             }
             AgentState::Working
         }
-        "PostToolUse" | "post" | "UserPromptSubmit" | "prompt" => AgentState::Working,
+        "PostToolUse" | "post" => {
+            // 에이전트가 쓴 파일을 기억한다(방금 쓴 스크립트를 실행하는지 판별).
+            if let Some(ev) = action_ev.as_ref() {
+                if matches!(ev.tool, kmttt_policy::action::ToolKind::FileWrite) {
+                    let cwd = ev.cwd.as_ref().map(|c| c.to_string_lossy().into_owned());
+                    let home = std::env::var("HOME")
+                        .or_else(|_| std::env::var("USERPROFILE"))
+                        .ok();
+                    if let Ok(mut st) = server.st.lock() {
+                        if let Some(x) = st.panes.get_mut(&pane) {
+                            for f in ev.file_paths() {
+                                if x.fresh_paths.len() < 512 {
+                                    x.fresh_paths.insert(kmttt_policy::normalize::abs_path(
+                                        &f,
+                                        cwd.as_deref(),
+                                        home.as_deref(),
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // 도구 결과에 든 지시문(프롬프트 주입 의심)은 경고만 한다. 이름만 기록한다.
+            if let Some(resp) = payload.get("tool_response") {
+                let text = match resp {
+                    Value::String(t) => t.clone(),
+                    other => other.to_string(),
+                };
+                let text: String = text.chars().take(64 * 1024).collect();
+                let hits = kmttt_policy::detect_injection(&text);
+                if !hits.is_empty() {
+                    server.security_event(
+                        Severity::Notice,
+                        "tool.injection_suspected",
+                        &conn.caller.label(),
+                        &pane,
+                        &format!("{tool}: {}", hits.join(", ")),
+                    );
+                    let mut rec = verdict_record(
+                        &agent,
+                        "post",
+                        action_ev.as_ref(),
+                        &tool,
+                        &summary,
+                        None,
+                        "injection",
+                        Decision::Allow,
+                        "allow",
+                        None,
+                        None,
+                    );
+                    rec["injection"] = json!(hits);
+                    server.emit("policy.verdict", &pane, rec);
+                }
+            }
+            AgentState::Working
+        }
+        "UserPromptSubmit" | "prompt" => AgentState::Working,
         "Notification" | "notification" | "PermissionRequest" => AgentState::Blocked,
         "Stop" | "stop" | "SubagentStop" | "agent-turn-complete" => AgentState::Idle,
         _ => AgentState::Unknown,
@@ -1256,6 +1391,100 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
     server.push_snapshot(false);
     let allowed = !decision.ends_with("deny");
     Ok(json!({"decision": if allowed { "allow" } else { "deny" }, "reason": reason}))
+}
+
+/// 행동 분류에 쓰는 작업 폴더: 훅이 알려 준 cwd(없으면 pane cwd)에서 위로 올라가며 찾은 저장소 루트.
+fn classify_context(
+    server: &Arc<Server>,
+    pane: &str,
+    ev: Option<&kmttt_policy::action::ActionEvent>,
+) -> kmttt_policy::capability::ClassifyContext {
+    let cwd = ev
+        .and_then(|e| e.cwd.clone())
+        .or_else(|| {
+            server
+                .st
+                .lock()
+                .ok()
+                .and_then(|st| st.panes.get(pane).map(|p| std::path::PathBuf::from(&p.cwd)))
+        })
+        .filter(|p| p.is_absolute());
+    let workspace = cwd.map(|c| {
+        let mut cur = c.as_path();
+        loop {
+            if cur.join(".git").exists() {
+                return cur.to_path_buf();
+            }
+            match cur.parent() {
+                Some(p) => cur = p,
+                None => return c.clone(),
+            }
+        }
+    });
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(|h| h.to_string_lossy().into_owned());
+    let fresh_paths = server
+        .st
+        .lock()
+        .ok()
+        .and_then(|st| st.panes.get(pane).map(|p| p.fresh_paths.clone()))
+        .unwrap_or_default();
+    kmttt_policy::capability::ClassifyContext {
+        workspace: workspace.map(|w| w.to_string_lossy().into_owned()),
+        home,
+        fresh_paths,
+    }
+}
+
+/// `policy.verdict` 기록(v1). 요약은 마스킹을 거친 240자, 원문은 해시만 남긴다.
+#[allow(clippy::too_many_arguments)]
+fn verdict_record(
+    agent: &str,
+    phase: &str,
+    ev: Option<&kmttt_policy::action::ActionEvent>,
+    tool: &str,
+    summary: &str,
+    av: Option<&kmttt_policy::ActionVerdict>,
+    decided_by: &str,
+    decision: Decision,
+    outcome: &str,
+    approval: Option<(bool, u64)>,
+    caller_lineage: Option<String>,
+) -> Value {
+    let mut r = json!({
+        "v": 1,
+        "agent": agent,
+        "phase": phase,
+        "session_id": ev.and_then(|e| e.session_id.clone()),
+        "turn_id": ev.and_then(|e| e.turn_id.clone()),
+        "tool_use_id": ev.and_then(|e| e.tool_use_id.clone()),
+        "tool": tool,
+        "tool_kind": ev.map(|e| e.tool.label()).unwrap_or("other"),
+        "summary": summary,
+        "decided_by": decided_by,
+        "decision": decision.as_str(),
+        "outcome": outcome,
+    });
+    if let Some(a) = av {
+        r["input_sha256"] = json!(a.input_sha256);
+        r["parse"] = json!(a.classified.parse);
+        r["capabilities"] = json!(a.classified.capabilities);
+        r["opaque"] = json!(a.classified.opaque);
+        r["rules"] = json!(a.pack.rules);
+        r["score"] = json!(a.pack.score);
+        r["threshold"] = json!(a.pack.threshold);
+        r["strictness"] = json!(a.pack.strictness);
+        r["would_block"] = json!(a.pack.would_block);
+        r["eval_ms"] = json!(a.eval_ms);
+    }
+    if let Some((answer, wait_ms)) = approval {
+        r["approval"] = json!({"asked": true, "answer": if answer { "allow" } else { "deny" }, "wait_ms": wait_ms});
+    }
+    if let Some(l) = caller_lineage {
+        r["caller_lineage"] = json!(l);
+    }
+    r
 }
 
 #[cfg(test)]

@@ -165,6 +165,7 @@ impl Server {
             cols,
             rows,
             blocked_calls: 0,
+            fresh_paths: Default::default(),
             usage: (0.0, 0, 0),
             hook_at: None,
             fg: None,
