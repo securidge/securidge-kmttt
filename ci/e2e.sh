@@ -139,6 +139,25 @@ check "the configuration check runs and reports tracked items" 'wait_for 10 "$K 
 check "an agent pane cannot accept the configuration baseline" 'wait_for 5 "grep -qi \"only be accepted by the user\\|denied by policy\" $T/agentposture.txt"'
 check "the user can accept the configuration baseline" '"$K" policy posture --accept --json | grep -q "\"changes\": \[\]"'
 
+echo "== account profiles and handoff"
+cat > "$T/rpc.py" <<'PY'
+import json, os, socket, struct, sys
+s = socket.socket(socket.AF_UNIX); s.connect(os.environ["KMTTT_SOCKET_DIR"] + "/default.sock")
+b = json.dumps({"jsonrpc": "2.0", "id": 1, "method": sys.argv[1], "params": json.loads(sys.argv[2])}).encode()
+s.sendall(struct.pack(">I", len(b)) + b)
+while True:
+    n = struct.unpack(">I", s.recv(4, socket.MSG_WAITALL))[0]
+    d = json.loads(s.recv(n, socket.MSG_WAITALL))
+    if d.get("id") == 1:
+        print(json.dumps(d.get("result", d.get("error")))); break
+PY
+"$K" pane run "$A" "python3 $T/rpc.py account.add '{\"name\":\"e2e\",\"agent\":\"claude\"}' > $T/agentacct.txt 2>&1" >/dev/null
+check "an agent pane cannot add account profiles" 'wait_for 5 "grep -qi \"only be changed by the user\\|denied by policy\" $T/agentacct.txt"'
+"$K" pane run "$A" "python3 $T/rpc.py baton.summary '{\"from\":\"$A\"}' > $T/agentbaton.txt 2>&1" >/dev/null
+check "an agent pane cannot start a handoff" 'wait_for 5 "grep -qi \"only be started by the user\\|denied by policy\" $T/agentbaton.txt"'
+check "a handoff needs agents in both panes" 'python3 "$T/rpc.py" baton.send "{\"from\":\"$A\",\"to\":\"$B\",\"text\":\"x\"}" | grep -qi "no agent"'
+check "the task board answers" 'python3 "$T/rpc.py" tasks.board "{}" | grep -q "^\["'
+
 echo "== decision log export (OCSF)"
 mkdir -p "$KMTTT_CONFIG_DIR"
 printf '[ledger]\nocsf_file = "%s"\nwebhook_url = "http://insecure.example/in"\n' "$T/ocsf.jsonl" >> "$KMTTT_CONFIG_DIR/config.toml"

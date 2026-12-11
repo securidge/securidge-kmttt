@@ -108,6 +108,9 @@ pub mod guard_paths {
         // Codex 훅 등록과 설정(기본 위치와 CODEX_HOME)
         r"\.codex[/\\]+(hooks\.json|config\.toml)",
         r"CODEX_HOME\}?%?\)?[/\\]+(hooks\.json|config\.toml)",
+        // 창별 계정 프로필의 설정 폴더(훅 등록)와 프로필 목록
+        r"kmttt-accounts[/\\]+[^/\\\s]+[/\\]+(settings(\.local)?\.json|hooks\.json|config\.toml)",
+        r"kmttt[/\\]+accounts\.toml",
     ];
 
     /// 파일 도구(경로 필드가 따로 있는 도구). 이 도구들은 경로 필드만 본다.
@@ -541,6 +544,14 @@ mod tests {
             (
                 "Write",
                 serde_json::json!({"file_path": "/home/u/.codex/hooks.json", "content": "{}"}),
+            ),
+            (
+                "Write",
+                serde_json::json!({"file_path": "/home/u/.claude/kmttt-accounts/work/settings.json", "content": "{}"}),
+            ),
+            (
+                "Bash",
+                serde_json::json!({"command": "rm ~/.codex/kmttt-accounts/alt/hooks.json"}),
             ),
             (
                 "apply_patch",

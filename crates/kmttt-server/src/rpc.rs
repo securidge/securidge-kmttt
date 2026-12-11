@@ -661,7 +661,16 @@ pub async fn call(
                 .collect();
             Ok(to_json(&agents))
         }
-        "agent.start" => agent_start(server, &pane_id()?, p).await,
+        "agent.start" => {
+            // 계정 프로필은 사람만 고른다. 에이전트가 다른 계정으로 에이전트를 띄우지 못하게 한다.
+            if conn.caller != Caller::User && s(p, "account").is_some_and(|a| !a.is_empty()) {
+                return Err(RpcError::new(
+                    kmttt_proto::codes::POLICY_DENIED,
+                    "only the user can choose an account profile",
+                ));
+            }
+            agent_start(server, &pane_id()?, p).await
+        }
         "agent.prompt" => agent_prompt(server, &pane_id()?, p).await,
         "agent.wait" => {
             let pn = pane_id()?;
@@ -893,6 +902,38 @@ pub async fn call(
                     .map_err(RpcError::invalid_params),
                 _ => account_pane(server, p).await,
             }
+        }
+        "baton.summary" | "baton.send" => {
+            // 작업 넘기기는 사람만 고르고 보낸다. 자동 이관은 없다.
+            if conn.caller != Caller::User {
+                return Err(RpcError::new(
+                    kmttt_proto::codes::POLICY_DENIED,
+                    "handoffs can only be started by the user",
+                ));
+            }
+            let from = need(p, "from")?;
+            if method == "baton.summary" {
+                let s2 = server.clone();
+                return tokio::task::spawn_blocking(move || s2.baton_summary(&from))
+                    .await
+                    .map_err(|_| RpcError::internal("baton"))?
+                    .map_err(RpcError::invalid_params);
+            }
+            let to = need(p, "to")?;
+            let text = need(p, "text")?;
+            if text.chars().count() > 16_000 {
+                return Err(RpcError::invalid_params("handoff text is too long"));
+            }
+            let (fa, ta) = server
+                .baton_check(&from, &to)
+                .map_err(RpcError::invalid_params)?;
+            let r = agent_prompt(server, &to, &json!({"text": text})).await?;
+            server.emit(
+                "baton.handoff",
+                "user",
+                json!({"from": from, "to": to, "from_agent": fa, "to_agent": ta, "chars": text.chars().count()}),
+            );
+            Ok(r)
         }
         "control.snapshot" => Ok(to_json(&server.control_snapshot())),
         "audit.status" => {

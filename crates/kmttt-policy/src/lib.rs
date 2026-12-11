@@ -134,6 +134,8 @@ pub fn classify_action(action: &str) -> ActionClass {
         | "account.add"
         | "account.remove"
         | "account.pane"
+        | "baton.summary"
+        | "baton.send"
         | "client.attach"
         | "client.viewport"
         | "pane.redraw"

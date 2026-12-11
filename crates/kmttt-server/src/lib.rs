@@ -6,6 +6,7 @@
 
 mod accounts;
 mod authz;
+mod baton;
 mod export;
 mod filters;
 mod hookwatch;

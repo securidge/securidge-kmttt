@@ -70,6 +70,20 @@ const ALLOWED: &[&str] = &[
     "audit.status",
     "policy.show",
     "plugin.list",
+    "agent.wait",
+    "profile.list",
+    "profile.learn",
+    "profile.propose",
+    "profile.apply",
+    "profile.rollback",
+    "posture.accept",
+    "tasks.board",
+    "account.list",
+    "account.add",
+    "account.remove",
+    "account.pane",
+    "baton.summary",
+    "baton.send",
 ];
 
 fn exe_name() -> &'static str {

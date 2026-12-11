@@ -577,6 +577,7 @@
     renderSidebar();
     renderStatusCounts();
     if (S.view === "approvals") renderApprovals();
+    if (S.view === "control") await pollBoard();
     if (S.view === "control") renderControl();
     if (S.view === "log") renderLog();
   }
@@ -892,6 +893,18 @@
       if (p.egress_locked) badge.append(h("span", { class: "chip bad ph-lock", title: t("pl.locked.h"), text: "🔒 " + t("pl.locked") }));
       if (p.learning) badge.append(h("span", { class: "chip warn", title: t("lp.intro"), text: t("lp.chip.learning") }));
       else if (p.project_profile) badge.append(h("span", { class: "chip", title: t("lp.version", { v: p.project_profile }), text: "v" + p.project_profile }));
+      if (p.agent.kind === "claude" || p.agent.kind === "codex") {
+        badge.append(h("button", { class: "chip chip-btn ph-acc", type: "button", title: t("acc.chip.h"), onclick: stop(() => dlgPaneAccount(p)) }, "👤 " + accName(p.account)));
+      }
+      const ps = p.program_status;
+      if (ps && ps.state === "blocked" && ps.kind === "auth") {
+        badge.append(h("button", { class: "chip chip-btn bad", type: "button", title: t("ps.auth.h"), onclick: stop(() => dlgPaneAccount(p)) }, t("ps.auth")));
+      } else if (ps && (ps.progress != null || ps.msg)) {
+        const pct = ps.progress != null && ps.progress >= 0 ? ps.progress + "%" : "";
+        badge.append(h("span", { class: "chip ph-ps", title: t("ps.h") + (ps.title ? "\n" + ps.title : "") + (ps.msg ? "\n" + ps.msg : ""), text: "▶ " + (pct || oneLine(ps.msg || "", 24)) }));
+      }
+      const cfs = paneConflicts(p.id);
+      if (cfs.length) badge.append(h("button", { class: "chip chip-btn warn", type: "button", title: cfs.map((c) => c.file).join("\n"), onclick: stop(() => setView("control")) }, t("cf.chip", { n: cfs.length })));
       if (p.flow_states && p.flow_states.length) badge.append(h("span", { class: "chip ph-flow", title: t("pl.flow.h", { s: p.flow_states.map((x) => t("fs." + x)).join(", ") }), text: "⚑ " + p.flow_states.length }));
     } else {
       badge.append(h("span", { class: "muted ph-name", text: baseName(p.title || p.command || t("cc.shell")).slice(0, 40) }));
@@ -1197,6 +1210,7 @@
     }
     if (v === "control" || v === "log") pollNow();
     if (v === "approvals") renderApprovals();
+    if (v === "control") pollBoard(true).then(() => S.view === "control" && renderControl());
     if (v === "control") renderControl();
     if (v === "log") renderLog();
   }
@@ -1419,10 +1433,13 @@
       if (!x) continue;
       for (const [win, w] of [[t("us.five_short"), x.primary], [t("us.week_short"), x.secondary]]) {
         const v = usageWin(w);
-        if (!v || v.done || v.left >= 15) continue;
+        const bp = batonPrefs();
+        if (!v || v.done || v.left >= Math.max(15, bp.on ? bp.at + 1 : 0)) continue;
         const key = name + "|" + win + "|" + (w.resets_at || 0);
         if ((S.prefs.lowDismissed || []).includes(key)) continue;
-        out.push({ name, win, p: v.left, key });
+        const kind = vendorKind(name);
+        const baton = bp.on && v.left <= bp.at && agents().some((p) => p.agent.kind === kind);
+        out.push({ name, win, p: v.left, key, kind, baton });
       }
     }
     return out;
@@ -1474,8 +1491,9 @@
     for (const lu of lowUsage()) {
       bands.push({
         level: "bad",
-        text: t("alert.low_usage", lu),
+        text: lu.baton ? t("alert.baton", lu) : t("alert.low_usage", lu),
         btns: [
+          ...(lu.baton ? [[t("bt.now"), () => dlgBaton(lu.kind)]] : []),
           [
             t("alert.dismiss"),
             () => {
@@ -1751,6 +1769,16 @@
     const connectBtn = h("button", { class: "btn small", type: "button", onclick: () => dlgUsageConnect() }, t("us.connect"));
     box.append(usageBlock("Claude Code", u.claude, u.claude_connected ? t("us.claude_wait") : t("us.claude_none"), u.claude_connected ? null : connectBtn));
     box.append(usageBlock("Codex", u.codex, t("us.codex_none"), null));
+    const bp = batonPrefs();
+    box.append(
+      h(
+        "div",
+        { class: "us-tools" },
+        h("button", { class: "mini", type: "button", title: t("bt.set.h"), onclick: () => dlgBatonSettings() }, "⇄ " + (bp.on ? t("bt.chip.on", { p: bp.at }) : t("bt.chip.off"))),
+        h("button", { class: "mini", type: "button", title: t("bt.now.h"), onclick: () => dlgBaton() }, t("bt.now")),
+        h("button", { class: "mini", type: "button", title: t("acc.title"), onclick: () => dlgAccounts() }, "👤 " + t("acc.short")),
+      ),
+    );
     box.append(
       h(
         "button",
@@ -2042,6 +2070,348 @@
     }
   }
 
+  // ───────────── 관제: 에이전트 작업 보드 + 보안 보드 ─────────────
+  const KIND_VENDOR = { claude: "Claude Code", codex: "Codex" };
+  function paneConflicts(id) {
+    const cs = (S.control && S.control.conflicts) || [];
+    return Array.isArray(cs) ? cs.filter((c) => (c.panes || []).includes(id)) : [];
+  }
+  function progBar(ps) {
+    if (!ps || ps.progress == null) return null;
+    if (ps.progress < 0) return h("div", { class: "bar ind", title: t("ps.progress_unknown") }, h("i", { style: { width: "35%" } }));
+    return h("div", { class: "bar", title: ps.progress + "%" }, h("i", { class: "lvl-ok", style: { width: Math.min(100, ps.progress) + "%" } }));
+  }
+  function liveLane() {
+    const lane = h("div", { class: "lane" });
+    const ags = agents();
+    if (!ags.length) {
+      lane.append(h("p", { class: "muted small", text: t("bd.no_agents") }));
+      return lane;
+    }
+    for (const p of ags) {
+      const ps = p.program_status;
+      const st = p.agent.state;
+      const cf = paneConflicts(p.id).length;
+      lane.append(
+        h(
+          "button",
+          { class: "lane-row" + (st === "blocked" ? " warn" : ""), type: "button", title: t("cc.view"), onclick: () => goPane(p.id) },
+          h("span", { class: "kdot " + (KIND_CLASS[p.agent.kind] || "k-other"), "aria-hidden": "true" }),
+          h("b", { text: agentLabel(p) }),
+          h("span", { class: "ph-st st-" + st, text: t("state." + st) }),
+          ps && ps.title ? h("span", { class: "muted small ell", text: ps.title }) : null,
+          ps && ps.msg ? h("span", { class: "muted small ell", text: ps.msg }) : null,
+          h("span", { class: "grow" }),
+          progBar(ps),
+          ps ? h("span", { class: "chip", title: t("ps.h"), text: "7501" }) : null,
+          cf ? h("span", { class: "chip warn", text: t("cf.chip", { n: cf }) }) : null,
+        ),
+      );
+    }
+    return lane;
+  }
+  const KCOLS = [
+    ["pending", "kb.col.pending"],
+    ["in_progress", "kb.col.in_progress"],
+    ["completed", "kb.col.completed"],
+  ];
+  function teamBoard(team) {
+    const tasks = team.tasks || [];
+    const done = tasks.filter((x) => x.status === "completed").length;
+    const box = h("div", { class: "kb" }, h("div", { class: "kb-h" }, h("b", { text: team.team }), h("span", { class: "muted small", text: t("kb.count", { d: done, n: tasks.length }) + " · " + fmtTime(team.updated_ms) })));
+    const cols = h("div", { class: "kb-cols" });
+    for (const [st, key] of KCOLS) {
+      const list = tasks.filter((x) => (x.status || "pending") === st);
+      const col = h("div", { class: "kb-col" }, h("div", { class: "kb-ch muted small", text: t(key, { n: list.length }) }));
+      for (const x of list.slice(0, 30)) {
+        col.append(
+          h(
+            "div",
+            { class: "kb-card" + (x.blocked_by && x.blocked_by.length && st !== "completed" ? " blocked" : ""), title: x.description || "" },
+            h("div", { class: "kb-t", text: (st === "in_progress" && x.active_form) || x.subject || "#" + x.id }),
+            h(
+              "div",
+              { class: "muted tiny" },
+              "#" + x.id,
+              x.owner ? " · " + x.owner : "",
+              x.blocked_by && x.blocked_by.length && st !== "completed" ? " · " + t("kb.blocked_by", { ids: x.blocked_by.join(", ") }) : "",
+            ),
+          ),
+        );
+      }
+      cols.append(col);
+    }
+    box.append(cols);
+    return box;
+  }
+  function agentBoard() {
+    const b = h("section", { class: "board" }, h("h3", { text: t("bd.agents") }));
+    b.append(liveLane());
+    const teams = Array.isArray(S.taskBoard) ? S.taskBoard : [];
+    if (!teams.length) b.append(h("p", { class: "muted small", text: t("kb.empty") }));
+    for (const tm of teams.slice(0, 3)) b.append(teamBoard(tm));
+    return b;
+  }
+  function securityBoard(c) {
+    const b = h("section", { class: "board" }, h("h3", { text: t("bd.security") }));
+    const col = (title, items, empty) => {
+      const x = h("div", { class: "sb-col" }, h("div", { class: "kb-ch muted small", text: title }));
+      if (!items.length) x.append(h("div", { class: "muted tiny", text: empty }));
+      for (const it of items) x.append(it);
+      return x;
+    };
+    const aps = (S.approvals || []).slice(0, 6).map((a) =>
+      h("button", { class: "kb-card warn", type: "button", onclick: () => setView("approvals") }, h("div", { class: "kb-t", text: callerName(a.caller) + " · " + actionName(a.action) }), h("div", { class: "muted tiny ell", text: oneLine(a.detail || "", 80) })),
+    );
+    const blk = ((c && c.tools) || [])
+      .filter((tc) => (tc.decision || "").endsWith("deny") || tc.would_block)
+      .slice(0, 6)
+      .map((tc) => h("div", { class: "kb-card" }, h("div", { class: "row" }, decisionLabel(tc), h("span", { class: "muted tiny", text: fmtTime(tc.ts_ms) })), h("div", { class: "mono tiny ell", title: tc.summary, text: tc.tool + ": " + oneLine(tc.summary || "", 70) })));
+    const notes = [];
+    for (const cf of (c && Array.isArray(c.conflicts) && c.conflicts) || []) {
+      notes.push(
+        h(
+          "div",
+          { class: "kb-card warn" },
+          h("div", { class: "kb-t", text: t("cf.title", { f: cf.file }) }),
+          h("div", { class: "muted tiny", text: cf.repo + " · " + (cf.kind === "same_worktree" ? t("cf.same") : t("cf.worktrees", { w: (cf.worktrees || []).join(", ") })) }),
+          h("div", { class: "row" }, (cf.panes || []).map((id) => h("button", { class: "mini", type: "button", onclick: () => goPane(id) }, describePane(id)))),
+        ),
+      );
+    }
+    const pst = c && c.posture;
+    if (pst && pst.checked_ms && ((pst.changes || []).length || (pst.findings || []).length)) {
+      notes.push(h("button", { class: "kb-card warn", type: "button", onclick: () => dlgPosture(pst) }, h("div", { class: "kb-t", text: t("pos.chip", { c: (pst.changes || []).length, f: (pst.findings || []).length }) })));
+    }
+    const day = Date.now() - 86400e3;
+    for (const e of ((c && c.events) || []).filter((e) => e.severity === "critical" && e.ts_ms >= day).slice(-4).reverse()) {
+      notes.push(h("div", { class: "kb-card bad" }, h("div", { class: "kb-t", text: e.kind }), h("div", { class: "muted tiny ell", text: fmtTime(e.ts_ms) + " · " + oneLine(e.detail || "", 70) })));
+    }
+    b.append(h("div", { class: "kb-cols" }, col(t("bd.col.approvals", { n: aps.length }), aps, t("bd.none")), col(t("bd.col.blocked", { n: blk.length }), blk, t("bd.none")), col(t("bd.col.alerts", { n: notes.length }), notes, t("bd.none"))));
+    return b;
+  }
+  let boardTick = 0;
+  async function pollBoard(force) {
+    if (!S.connected || (!force && boardTick++ % 4)) return;
+    try {
+      S.taskBoard = await rpc("tasks.board");
+    } catch (_) {
+      S.taskBoard = [];
+    }
+  }
+
+  // ───────────── 계정 프로필 ─────────────
+  async function loadAccounts() {
+    S.accounts = (await rpc("account.list").catch(() => [])) || [];
+    return S.accounts;
+  }
+  function accName(n) {
+    return n ? n : t("acc.default");
+  }
+  function accStatusText(st) {
+    if (!st || !st.logged_in) return t("acc.logged_out");
+    return st.email ? t("acc.logged_in_as", { e: st.email }) + (st.org ? " · " + st.org : "") : t("acc.logged_in");
+  }
+  async function dlgAccounts() {
+    const rows = await loadAccounts();
+    const list = h("div", { class: "acc-list" });
+    const draw = (rs) => {
+      clear(list);
+      for (const a of rs) {
+        list.append(
+          h(
+            "div",
+            { class: "row acc-row" },
+            h("span", { class: "kdot " + (KIND_CLASS[a.agent] || "k-other"), "aria-hidden": "true" }),
+            h("b", { text: accName(a.name) }),
+            h("span", { class: "muted", text: KIND_VENDOR[a.agent] || a.agent }),
+            h("span", { class: "grow" }),
+            h("span", { class: "small " + (a.status && a.status.logged_in ? "ok-text" : "muted"), text: accStatusText(a.status) }),
+            a.name
+              ? h(
+                  "button",
+                  {
+                    class: "btn small ghost",
+                    type: "button",
+                    onclick: async () => {
+                      if (!(await confirmDlg(t("acc.remove"), t("acc.remove.b", { n: a.name }), t("acc.remove"), true))) return;
+                      if (await tryRpc("account.remove", { name: a.name, agent: a.agent })) draw(await loadAccounts());
+                    },
+                  },
+                  t("acc.remove"),
+                )
+              : null,
+          ),
+        );
+      }
+    };
+    draw(rows);
+    const name = h("input", { type: "text", maxlength: 32, placeholder: t("acc.name.ph") });
+    const agent = h("select", null, Object.keys(KIND_VENDOR).map((k) => h("option", { value: k, text: KIND_VENDOR[k] })));
+    const err = h("div", { class: "f-err" });
+    const add = h(
+      "button",
+      {
+        class: "btn small primary",
+        type: "button",
+        onclick: async () => {
+          err.textContent = "";
+          if (!/^[A-Za-z0-9_-]{1,32}$/.test(name.value)) {
+            err.textContent = t("acc.bad_name");
+            return;
+          }
+          if (await tryRpc("account.add", { name: name.value, agent: agent.value })) {
+            name.value = "";
+            draw(await loadAccounts());
+            showToast(t("acc.added"), "ok");
+          }
+        },
+      },
+      t("acc.add"),
+    );
+    await modal({
+      title: t("acc.title"),
+      wide: true,
+      body: h("div", null, h("p", { class: "muted", text: t("acc.intro") }), list, h("h4", { text: t("acc.add") }), h("div", { class: "row" }, name, agent, add), err, h("p", { class: "muted small", text: t("acc.manual") })),
+      buttons: [{ label: t("dlg.close"), value: true, primary: true }],
+    });
+  }
+  async function dlgPaneAccount(p) {
+    const rows = await loadAccounts();
+    const kind = p.agent ? p.agent.kind : "claude";
+    const a = rows.find((r) => r.agent === kind && (r.name || "") === (p.account || "")) || { name: p.account || "", agent: kind, status: null };
+    const send = async (op) => {
+      const r = await tryRpc("account.pane", { pane: p.id, op, account: a.name, agent: kind });
+      if (r) showToast(t("acc.sent", { c: r.sent }), "info");
+      return !!r;
+    };
+    const v = await modal({
+      title: t("acc.pane.title", { n: agentLabel(p) }),
+      body: h(
+        "dl",
+        null,
+        h("dt", { text: t("acc.col.account") }),
+        h("dd", { text: accName(a.name) + " · " + (KIND_VENDOR[kind] || kind) }),
+        h("dt", { text: t("acc.col.status") }),
+        h("dd", { text: accStatusText(a.status) }),
+        h("dt", { text: t("acc.col.note") }),
+        h("dd", { class: "muted small", text: kind === "codex" ? t("acc.codex_note") : t("acc.claude_note") }),
+      ),
+      buttons: [
+        { label: t("dlg.close"), value: "" },
+        { label: t("acc.manage"), value: "manage" },
+        { label: t("acc.logout"), value: "logout" },
+        { label: t("acc.login"), value: "login", primary: true },
+      ],
+    });
+    if (v === "manage") return dlgAccounts();
+    if (v === "login" || v === "logout") {
+      if (v === "logout" && !(await confirmDlg(t("acc.logout"), t("acc.logout.b", { n: accName(a.name) }), t("acc.logout"), true))) return;
+      await send(v);
+      goPane(p.id);
+    }
+  }
+
+  // ───────────── 바통 터치(사용량 소진 시 다른 회사 에이전트로 작업 넘기기) ─────────────
+  function batonPrefs() {
+    const b = S.prefs.baton || {};
+    return { on: b.on !== false, at: Number(b.at) || 10 };
+  }
+  function vendorKind(name) {
+    return name === "Codex" ? "codex" : "claude";
+  }
+  async function dlgBatonSettings() {
+    const bp = batonPrefs();
+    const on = h("input", { type: "checkbox", checked: bp.on });
+    const at = h("select", null, [5, 10, 15, 20, 30].map((n) => h("option", { value: String(n), text: n + "%" })));
+    at.value = String(bp.at);
+    const ok = await modal({
+      title: t("bt.set.title"),
+      body: h("div", null, h("p", { class: "muted", text: t("bt.set.intro") }), h("label", { class: "radio" }, on, t("bt.set.on")), field(t("bt.set.at"), at, t("bt.set.at.help")), h("p", { class: "muted small", text: t("bt.rule") })),
+      buttons: [
+        { label: t("dlg.cancel"), value: false },
+        { label: t("dlg.save"), value: true, primary: true },
+      ],
+    });
+    if (!ok) return;
+    S.prefs.baton = { on: on.checked, at: Number(at.value) };
+    savePrefs();
+    renderUsage();
+    renderAlerts();
+  }
+  async function dlgBaton(fromKind) {
+    const ags = agents();
+    if (!ags.length) {
+      showToast(t("bt.no_agents"), "info");
+      return;
+    }
+    const srcList = fromKind ? ags.filter((p) => p.agent.kind === fromKind) : ags;
+    const src = h("select", null, (srcList.length ? srcList : ags).map((p) => h("option", { value: p.id, text: agentLabel(p) + " · " + (KIND_VENDOR[p.agent.kind] || p.agent.kind) })));
+    const fp = paneInfo(focusedPane());
+    if (fp && fp.agent && [...src.options].some((o) => o.value === fp.id)) src.value = fp.id;
+    const dst = h("select");
+    const text = h("textarea", { rows: 14, maxlength: 16000, class: "mono" });
+    const note = h("p", { class: "muted small" });
+    const err = h("div", { class: "f-err" });
+    const fill = async () => {
+      const sp = paneInfo(src.value);
+      const k = sp && sp.agent ? sp.agent.kind : "";
+      clear(dst);
+      // 같은 회사(다른 계정 포함) 창은 목록에 넣지 않는다.
+      const others = agents().filter((p) => p.agent.kind !== k);
+      for (const p of others) dst.append(h("option", { value: p.id, text: agentLabel(p) + " · " + (KIND_VENDOR[p.agent.kind] || p.agent.kind) + " · " + t("state." + p.agent.state) }));
+      for (const nk of Object.keys(KIND_VENDOR).filter((x) => x !== k)) dst.append(h("option", { value: "new:" + nk, text: t("bt.new", { v: KIND_VENDOR[nk] }) }));
+      note.textContent = t("bt.rule");
+      text.value = t("bt.loading");
+      const r = await rpc("baton.summary", { from: src.value }).catch((e) => ({ error: errText(e) }));
+      text.value = r && r.text ? r.text : "";
+      if (r && r.error) err.textContent = r.error;
+    };
+    src.addEventListener("change", fill);
+    fill();
+    const ok = await modal({
+      title: t("bt.title"),
+      wide: true,
+      body: h("div", null, h("p", { class: "muted", text: t("bt.intro") }), field(t("bt.from"), src), field(t("bt.to"), dst, t("bt.to.help")), field(t("bt.summary"), text, t("bt.summary.help")), note, err),
+      buttons: [
+        { label: t("dlg.cancel"), value: false },
+        {
+          label: t("bt.send"),
+          value: true,
+          primary: true,
+          check: async () => {
+            if (!dst.value) {
+              err.textContent = t("bt.no_target");
+              return false;
+            }
+            if (!text.value.trim()) {
+              err.textContent = t("bt.empty");
+              return false;
+            }
+            return true;
+          },
+        },
+      ],
+    });
+    if (!ok) return;
+    let to = dst.value;
+    if (to.startsWith("new:")) {
+      const kind = to.slice(4);
+      const r = await tryRpc("pane.split", { target: src.value, direction: "right", focus: true });
+      if (!r) return;
+      to = r.pane || focusedPane();
+      if (!(await tryRpc("agent.start", { kind, name: nextAgentName(kind), pane: to }))) return;
+      showToast(t("bt.starting"), "info");
+      await rpc("agent.wait", { target: to, until: "idle,blocked", timeout_ms: 60000 }).catch(() => {});
+    }
+    const sent = await tryRpc("baton.send", { from: src.value, to, text: text.value });
+    if (sent) {
+      showToast(t("bt.sent"), "ok");
+      setView("terminal");
+      goPane(to);
+    }
+  }
+
   function renderControl() {
     const v = clear($("#view-control"));
     const c = S.control;
@@ -2077,6 +2447,7 @@
     }
     head.append(h("button", { class: "btn small", type: "button", onclick: () => runAction("verify") }, t("act.verify")));
     v.append(head);
+    v.append(h("div", { class: "boards" }, agentBoard(), securityBoard(c)));
     const ps = snap().panes.slice().sort((a, b) => {
       const pa = a.agent ? statePri[a.agent.state] : 9;
       const pb = b.agent ? statePri[b.agent.state] : 9;
@@ -2706,8 +3077,17 @@
     const name = h("input", { type: "text", maxlength: 40, value: nextAgentName(kind.value || (kinds[0] ? kinds[0].kind : "agent")) });
     let nameTouched = false;
     name.addEventListener("input", () => (nameTouched = true));
+    const accs = await loadAccounts();
+    const acct = h("select");
+    const fillAcc = () => {
+      clear(acct);
+      for (const a of accs.filter((x) => x.agent === kind.value)) acct.append(h("option", { value: a.name, text: accName(a.name) + " · " + accStatusText(a.status) }));
+      acct.disabled = acct.options.length < 2;
+    };
+    fillAcc();
     kind.addEventListener("change", () => {
       if (!nameTouched) name.value = nextAgentName(kind.value);
+      fillAcc();
     });
     const target = paneId || focusedPane();
     const tp = target ? paneInfo(target) : null;
@@ -2720,6 +3100,7 @@
       null,
       field(t("ag.kind"), kind, t("ag.kind.help")),
       field(t("ag.name"), name, t("ag.name.help")),
+      field(t("ag.account"), acct, t("ag.account.help")),
       h("div", { class: "field" }, h("span", { class: "f-label", text: t("ag.where") }), h("label", { class: "radio" }, whereSplit, t("ag.where.split")), h("label", { class: "radio" }, whereHere, t("ag.where.here"))),
       err,
     );
@@ -2754,7 +3135,7 @@
       pane = r.pane || focusedPane();
       made = true;
     }
-    const started = await tryRpc("agent.start", { kind: kind.value, name: name.value, pane });
+    const started = await tryRpc("agent.start", { kind: kind.value, name: name.value, pane, account: acct.value || undefined });
     // 시작하지 못했으면 이번에 새로 만든 빈 창은 닫아 되돌린다.
     if (!started && made) await rpc("pane.close", { pane }).catch(() => {});
   }

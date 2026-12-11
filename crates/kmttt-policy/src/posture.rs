@@ -206,6 +206,29 @@ pub fn scan(loc: &Locations) -> (BTreeMap<String, String>, Vec<Finding>) {
             file(&mut items, &f);
         }
     }
+    // 창별 계정 프로필 폴더(<설정 폴더>/kmttt-accounts/<이름>)의 훅 등록과 설정
+    for base in [&loc.claude_dir, &loc.codex_dir].into_iter().flatten() {
+        let Ok(rd) = std::fs::read_dir(base.join("kmttt-accounts")) else {
+            continue;
+        };
+        let mut dirs: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        dirs.sort();
+        for d in dirs.into_iter().take(32) {
+            let s = d.join("settings.json");
+            if let Some(b) = file(&mut items, &s) {
+                claude_settings_findings(&loc.label(&s), &b, &mut findings);
+            }
+            let c = d.join("config.toml");
+            if let Some(b) = file(&mut items, &c) {
+                codex_findings(&loc.label(&c), &b, &mut findings);
+            }
+            file(&mut items, &d.join("hooks.json"));
+        }
+    }
     for root in &loc.projects {
         let ps = root.join(".claude").join("settings.json");
         if let Some(b) = file(&mut items, &ps) {
