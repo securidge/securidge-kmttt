@@ -184,6 +184,11 @@ pub async fn run(server: Arc<Server>) {
         if tick == 2 || tick.is_multiple_of(120) {
             check_hooks(&server);
         }
+        // 30초마다 충돌 레이더(같은 저장소의 다른 작업 폴더가 같은 파일을 바꿨는지)
+        if tick.is_multiple_of(60) && tick > 0 {
+            let s = server.clone();
+            tokio::task::spawn_blocking(move || crate::radar::scan(&s));
+        }
         // 웹훅이 밀려 버린 기록이 있으면 5분마다 한 번 알린다.
         if tick.is_multiple_of(600) {
             let d = crate::export::dropped();
@@ -325,6 +330,12 @@ fn detect(server: &Arc<Server>, refresh_procs: bool) {
             let recent = p.last_output.is_some_and(|t| t.elapsed() < RECENT);
             let tail = p.screen.tail_lines(40);
             let c = detector.classify(&kind, &tail, recent);
+            // 프로그램이 OSC 7501로 직접 알린 상태가 화면 추정보다 앞선다(30분 안의 보고만).
+            let osc = p
+                .screen
+                .program_status()
+                .filter(|(_, age)| *age < Duration::from_secs(1800))
+                .map(|(s, _)| s.clone());
             let is_visible = attached && visible.contains(&p.id);
             let hooked_hold = p.hook_at.is_some_and(|t| t.elapsed() < HOOK_HOLD);
             let agent = p.agent.get_or_insert_with(|| AgentRt {
@@ -344,6 +355,27 @@ fn detect(server: &Arc<Server>, refresh_procs: bool) {
             }
             let prev = agent.state;
             let mut next = c.state;
+            let mut evidence = c.evidence.clone();
+            if let Some(o) = &osc {
+                let mapped = match o.state.as_str() {
+                    "working" => Some(AgentState::Working),
+                    "blocked" | "error" => Some(AgentState::Blocked),
+                    "done" => Some(AgentState::Done),
+                    "idle" => Some(AgentState::Idle),
+                    _ => None,
+                };
+                if let Some(m) = mapped {
+                    next = m;
+                    evidence = format!(
+                        "osc7501 {}{}",
+                        o.state,
+                        o.kind
+                            .as_deref()
+                            .map(|k| format!(" ({k})"))
+                            .unwrap_or_default()
+                    );
+                }
+            }
             // done: 백그라운드에서 일하다 조용해졌고 아직 보지 않음
             if next == AgentState::Idle
                 && (agent.was_working || prev == AgentState::Done)
@@ -358,7 +390,7 @@ fn detect(server: &Arc<Server>, refresh_procs: bool) {
             {
                 next = AgentState::Idle;
             }
-            agent.evidence = format!("{why}; {}", c.evidence);
+            agent.evidence = format!("{why}; {evidence}");
             if next == AgentState::Working {
                 agent.was_working = true;
             } else if next == AgentState::Idle {

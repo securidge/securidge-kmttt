@@ -1349,6 +1349,7 @@ name = "kmttt-term"
 version = "1.3.6"
 dependencies = [
  "regex",
+ "serde",
  "vt100",
 ]
 

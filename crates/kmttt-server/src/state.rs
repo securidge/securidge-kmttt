@@ -243,6 +243,8 @@ pub struct State {
     /// 학습 중인 (프로젝트-에이전트) → 학습 기록
     pub learn: HashMap<String, kmttt_policy::profile::LearnLog>,
     pub learn_dirty: bool,
+    /// 충돌 레이더가 찾은 겹치는 변경
+    pub conflicts: Vec<crate::radar::Conflict>,
     /// 마지막 에이전트 설정 점검 결과
     pub posture: Option<kmttt_policy::posture::Report>,
     /// 프로젝트 해시 → 저장소 루트(메모리에만, 화면 표시용)
@@ -434,6 +436,15 @@ impl State {
             flow_states: p.marks.names(),
             egress_locked: p.egress_locked,
             project_profile: p.proj_applied.as_ref().map(|x| x.1),
+            program_status: p.screen.program_status().map(|(s, _)| {
+                let mut v = serde_json::to_value(s).unwrap_or_default();
+                for k in ["title", "msg"] {
+                    if let Some(t) = v.get(k).and_then(|x| x.as_str()).map(redact) {
+                        v[k] = serde_json::Value::String(t);
+                    }
+                }
+                v
+            }),
             learning: match (&p.project, &p.agent) {
                 (Some(h), Some(a)) => self
                     .learn

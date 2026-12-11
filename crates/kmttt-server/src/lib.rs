@@ -14,6 +14,7 @@ mod notify_audit;
 mod panes;
 mod persist;
 pub mod plugins;
+mod radar;
 mod rpc;
 pub mod state;
 mod ticker;

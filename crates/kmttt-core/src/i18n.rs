@@ -46,6 +46,11 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("control.observe_only", "observe only", "관찰 전용"),
     ("toast.done", "finished", "작업 완료"),
     ("toast.blocked", "needs input", "입력 필요"),
+    (
+        "toast.conflict",
+        "possible merge conflict",
+        "병합 충돌 가능",
+    ),
     ("toast.approval", "approval requested", "승인 요청"),
     ("help.title", "Key bindings", "키 바인딩"),
     ("credit", "Kwangmo Kim", "Kwangmo Kim"),

@@ -8,6 +8,8 @@ use std::num::NonZeroU16;
 
 pub use vt100;
 
+pub mod program_status;
+
 /// 스크롤백 줄 수.
 pub const SCROLLBACK: usize = 5000;
 
@@ -21,6 +23,11 @@ pub struct Screen {
     title: String,
     /// 청크 경계에 걸친 미완성 질의(ESC [ …)를 다음 청크까지 들고 있는 곳
     query_tail: Vec<u8>,
+    /// OSC 7501 프로그램 상태(마지막 보고와 받은 시각)
+    status: Option<(program_status::ProgramStatus, std::time::Instant)>,
+    status_tail: Vec<u8>,
+    /// 기능 질의에 답해야 함
+    status_query: bool,
 }
 
 impl Screen {
@@ -29,6 +36,9 @@ impl Screen {
             parser: vt100::Parser::new(nz(rows), nz(cols), SCROLLBACK),
             title: String::new(),
             query_tail: Vec::new(),
+            status: None,
+            status_tail: Vec::new(),
+            status_query: false,
         }
     }
 
@@ -37,7 +47,25 @@ impl Screen {
         if let Some(t) = extract_title(bytes) {
             self.title = t;
         }
+        if !self.status_tail.is_empty() || may_have_status(bytes) {
+            let mut buf = std::mem::take(&mut self.status_tail);
+            buf.extend_from_slice(bytes);
+            let (st, q, tail) = program_status::scan(&buf);
+            if let Some(s) = st {
+                self.status = Some((s, std::time::Instant::now()));
+            }
+            self.status_query |= q;
+            self.status_tail = tail;
+        }
         self.parser.process(bytes);
+    }
+
+    /// 마지막 OSC 7501 상태와 받은 뒤 지난 시간. `clear`면 None.
+    pub fn program_status(&self) -> Option<(&program_status::ProgramStatus, std::time::Duration)> {
+        self.status
+            .as_ref()
+            .filter(|(s, _)| s.state != "clear")
+            .map(|(s, t)| (s, t.elapsed()))
     }
 
     /// 출력을 해석하고, 프로그램이 터미널에 물은 질의에 대한 답(PTY로 되돌려 쓸 바이트)을 만든다.
@@ -84,6 +112,9 @@ impl Screen {
             i += 1;
         }
         self.feed(&buf[fed..]);
+        if std::mem::take(&mut self.status_query) {
+            out.extend_from_slice(&program_status::query_reply());
+        }
         out
     }
 
@@ -146,6 +177,13 @@ impl Screen {
     pub fn alternate_screen(&self) -> bool {
         self.parser.screen().alternate_screen()
     }
+}
+
+/// OSC 7501이 들어 있거나 끝에서 시작되다 잘렸을 수 있는가(대부분의 출력은 여기서 걸러진다).
+fn may_have_status(bytes: &[u8]) -> bool {
+    const HEAD: &[u8] = b"\x1b]7501;";
+    bytes.windows(HEAD.len()).any(|w| w == HEAD)
+        || (1..HEAD.len()).any(|n| bytes.ends_with(&HEAD[..n]))
 }
 
 /// OSC 0/2(창 제목) 시퀀스가 있으면 마지막 것을 꺼낸다.

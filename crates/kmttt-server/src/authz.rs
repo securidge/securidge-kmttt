@@ -536,6 +536,7 @@ impl Server {
                 .as_ref()
                 .map(|r| serde_json::to_value(r).unwrap_or_default())
                 .unwrap_or_default(),
+            conflicts: serde_json::to_value(&st.conflicts).unwrap_or_default(),
         }
     }
 

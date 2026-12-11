@@ -140,6 +140,9 @@ pub struct PaneInfo {
     /// 이 창의 프로젝트를 학습 중
     #[serde(default)]
     pub learning: bool,
+    /// 프로그램이 OSC 7501로 알린 상태(state, id, kind, progress, app, title, msg)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program_status: Option<serde_json::Value>,
 }
 
 /// 창 하나의 보호 수준과 점검표.
@@ -360,6 +363,9 @@ pub struct ControlSnapshot {
     /// 에이전트 설정 상태 점검(기준값 대비 변경, 위험 설정). 아직 점검 전이면 null.
     #[serde(default)]
     pub posture: serde_json::Value,
+    /// 충돌 레이더: 같은 파일을 바꾼 작업 폴더·창
+    #[serde(default)]
+    pub conflicts: serde_json::Value,
 }
 
 /// 에이전트 하나의 KMttt 훅 등록 상태.
