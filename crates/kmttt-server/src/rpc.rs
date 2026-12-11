@@ -1176,6 +1176,7 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
                     json!({"state": ch.state, "op": ch.op, "count": ch.count}),
                 );
             }
+            server.update_egress_lock(&pane);
             let (v, av) = server
                 .policy
                 .lock()
@@ -1342,6 +1343,7 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
                     }
                 }
             }
+            server.update_egress_lock(&pane);
             let record = verdict_record(
                 &agent,
                 "pre",

@@ -19,6 +19,31 @@ struct FgInfo {
     usage: (f32, u64, u32),
 }
 
+fn expire_marks(server: &Arc<Server>) {
+    let now = std::time::Instant::now();
+    let mut changed: Vec<(String, kmttt_policy::flow::MarkChange)> = Vec::new();
+    let panes: Vec<String> = if let Ok(mut st) = server.st.lock() {
+        for (id, p) in st.panes.iter_mut() {
+            for ch in p.marks.expire(now) {
+                changed.push((id.clone(), ch));
+            }
+        }
+        st.panes.keys().cloned().collect()
+    } else {
+        return;
+    };
+    for (pane, ch) in changed {
+        server.emit(
+            "policy.state",
+            &pane,
+            json!({"state": ch.state, "op": ch.op, "count": ch.count}),
+        );
+    }
+    for p in panes {
+        server.update_egress_lock(&p);
+    }
+}
+
 fn check_hooks(server: &Arc<Server>) {
     let now = crate::hookwatch::check();
     let prev = server
@@ -62,6 +87,10 @@ pub async fn run(server: Arc<Server>) {
         // 1분마다(시작 직후 한 번 포함) 에이전트 훅 등록 점검.
         if tick == 2 || tick.is_multiple_of(120) {
             check_hooks(&server);
+        }
+        // 30초마다 지난 세션 흐름 상태를 지우고 외부 접속 잠금을 맞춘다.
+        if tick.is_multiple_of(60) {
+            expire_marks(&server);
         }
         if tick.is_multiple_of(10) {
             server.flush_notify_audit(false);

@@ -2,7 +2,9 @@
 //! HTTPS는 CONNECT 터널(내용은 보지 않음), HTTP는 절대 URI 요청을 지원한다.
 //! 환경 변수 프록시라서 프록시를 무시하는 프로그램은 우회할 수 있다(restricted의 한계).
 
-use std::sync::{Arc, RwLock};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
@@ -12,14 +14,30 @@ pub struct EgressEvent {
     pub host: String,
     pub port: u16,
     pub allowed: bool,
-    /// 어느 창에서 왔는지(프록시 주소에 넣어 준 창 표식). 화면 표시용이며 믿을 수 있는 값은 아니다.
+    /// 어느 창에서 왔는지. `trusted`면 창 전용 포트로 알아본 값, 아니면 프록시 주소에 넣어 준 표식(화면 표시용).
     pub tag: Option<String>,
+    pub trusted: bool,
+    /// 외부 접속 잠금 때문에 막혔는지
+    pub locked: bool,
+}
+
+/// 창 하나의 전용 리스너. 포트로 창을 알아보므로 표식을 믿을 수 있다(D16).
+struct PaneListener {
+    port: u16,
+    /// 잠금: 켜지면 에이전트 서비스 주소만 허용한다(D17).
+    locked: Arc<AtomicBool>,
+    task: tokio::task::JoinHandle<()>,
 }
 
 #[derive(Clone)]
 pub struct EgressProxy {
+    /// 공용 포트(창 전용 리스너를 열지 못했을 때)
     pub port: u16,
     allow: Arc<RwLock<Vec<String>>>,
+    /// 잠금 중에도 허용하는 주소(에이전트 로그인·모델 호출)
+    always: Arc<RwLock<Vec<String>>>,
+    panes: Arc<Mutex<HashMap<String, PaneListener>>>,
+    events: mpsc::UnboundedSender<EgressEvent>,
 }
 
 impl EgressProxy {
@@ -31,26 +49,120 @@ impl EgressProxy {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let port = listener.local_addr()?.port();
         let allow = Arc::new(RwLock::new(allow));
-        let allow2 = allow.clone();
-        tokio::spawn(async move {
-            loop {
-                let Ok((sock, _)) = listener.accept().await else {
-                    continue;
-                };
-                let allow = allow2.clone();
-                let events = events.clone();
-                tokio::spawn(async move {
-                    let _ = handle(sock, allow, events).await;
-                });
-            }
-        });
-        Ok(Self { port, allow })
+        let always = Arc::new(RwLock::new(Vec::new()));
+        let ctx = Ctx {
+            allow: allow.clone(),
+            always: always.clone(),
+            events: events.clone(),
+            tag: None,
+            locked: None,
+        };
+        tokio::spawn(serve(listener, ctx));
+        Ok(Self {
+            port,
+            allow,
+            always,
+            panes: Arc::new(Mutex::new(HashMap::new())),
+            events,
+        })
     }
 
     pub fn set_allow(&self, list: Vec<String>) {
         if let Ok(mut a) = self.allow.write() {
             *a = list;
         }
+    }
+
+    /// 잠금 중에도 허용할 주소(에이전트 서비스).
+    pub fn set_always(&self, list: Vec<String>) {
+        if let Ok(mut a) = self.always.write() {
+            *a = list;
+        }
+    }
+
+    /// 창 전용 리스너를 연다(이미 있으면 그 포트). tokio 런타임 안에서 불러야 한다.
+    pub fn open_pane(&self, tag: &str) -> std::io::Result<u16> {
+        let mut panes = self
+            .panes
+            .lock()
+            .map_err(|_| std::io::Error::other("lock"))?;
+        if let Some(p) = panes.get(tag) {
+            return Ok(p.port);
+        }
+        let std_l = std::net::TcpListener::bind("127.0.0.1:0")?;
+        std_l.set_nonblocking(true)?;
+        let port = std_l.local_addr()?.port();
+        let listener = TcpListener::from_std(std_l)?;
+        let locked = Arc::new(AtomicBool::new(false));
+        let ctx = Ctx {
+            allow: self.allow.clone(),
+            always: self.always.clone(),
+            events: self.events.clone(),
+            tag: Some(tag.to_string()),
+            locked: Some(locked.clone()),
+        };
+        let task = tokio::spawn(serve(listener, ctx));
+        panes.insert(tag.to_string(), PaneListener { port, locked, task });
+        Ok(port)
+    }
+
+    /// 창을 닫을 때 리스너를 닫는다.
+    pub fn close_pane(&self, tag: &str) {
+        if let Ok(mut panes) = self.panes.lock() {
+            if let Some(p) = panes.remove(tag) {
+                p.task.abort();
+            }
+        }
+    }
+
+    /// 창의 외부 접속 잠금을 켜거나 끈다. 바뀌었으면 true.
+    pub fn set_lock(&self, tag: &str, on: bool) -> bool {
+        self.panes
+            .lock()
+            .ok()
+            .and_then(|p| {
+                p.get(tag)
+                    .map(|l| l.locked.swap(on, Ordering::SeqCst) != on)
+            })
+            .unwrap_or(false)
+    }
+
+    pub fn is_locked(&self, tag: &str) -> bool {
+        self.panes
+            .lock()
+            .ok()
+            .and_then(|p| p.get(tag).map(|l| l.locked.load(Ordering::SeqCst)))
+            .unwrap_or(false)
+    }
+
+    /// 창 전용 리스너가 있는지.
+    pub fn has_pane(&self, tag: &str) -> bool {
+        self.panes
+            .lock()
+            .map(|p| p.contains_key(tag))
+            .unwrap_or(false)
+    }
+}
+
+#[derive(Clone)]
+struct Ctx {
+    allow: Arc<RwLock<Vec<String>>>,
+    always: Arc<RwLock<Vec<String>>>,
+    events: mpsc::UnboundedSender<EgressEvent>,
+    /// 전용 리스너의 창 표식(믿을 수 있음)
+    tag: Option<String>,
+    locked: Option<Arc<AtomicBool>>,
+}
+
+async fn serve(listener: TcpListener, ctx: Ctx) {
+    loop {
+        let Ok((sock, _)) = listener.accept().await else {
+            continue;
+        };
+        let ctx = ctx.clone();
+        tokio::spawn(async move {
+            let _ = handle(sock, ctx).await;
+        });
     }
 }
 
@@ -240,11 +352,7 @@ fn split_host_port(s: &str, default_port: u16) -> Option<(String, u16)> {
     }
 }
 
-async fn handle(
-    mut client: TcpStream,
-    allow: Arc<RwLock<Vec<String>>>,
-    events: mpsc::UnboundedSender<EgressEvent>,
-) -> std::io::Result<()> {
+async fn handle(mut client: TcpStream, ctx: Ctx) -> std::io::Result<()> {
     // 요청 머리(빈 줄까지)를 최대 16KB 읽는다.
     let mut head = Vec::new();
     let mut buf = [0u8; 2048];
@@ -276,18 +384,40 @@ async fn handle(
         head_len,
         tag,
     } = req;
-    let allowed = allow
+    let locked = ctx
+        .locked
+        .as_ref()
+        .is_some_and(|l| l.load(Ordering::SeqCst));
+    let always = ctx
+        .always
         .read()
         .map(|a| host_allowed(&host, &a))
         .unwrap_or(false);
-    let _ = events.send(EgressEvent {
+    let allowed = if locked {
+        always
+    } else {
+        always
+            || ctx
+                .allow
+                .read()
+                .map(|a| host_allowed(&host, &a))
+                .unwrap_or(false)
+    };
+    let trusted = ctx.tag.is_some();
+    let _ = ctx.events.send(EgressEvent {
         host: host.clone(),
         port,
         allowed,
-        tag,
+        tag: ctx.tag.clone().or(tag),
+        trusted,
+        locked: locked && !allowed,
     });
     if !allowed {
-        let body = format!("kmttt: egress to {host} is not in the sandbox allow list (policy.toml [sandbox] egress_allow)\n");
+        let body = if locked {
+            format!("kmttt: egress to {host} is locked for this pane after a secret file was read (action policy session flow)\n")
+        } else {
+            format!("kmttt: egress to {host} is not in the sandbox allow list (policy.toml [sandbox] egress_allow)\n")
+        };
         let resp = format!("HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
         return client.write_all(resp.as_bytes()).await;
     }
@@ -317,6 +447,42 @@ async fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn connect_status(port: u16, host: &str) -> String {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        s.write_all(format!("CONNECT {host}:443 HTTP/1.1\r\n\r\n").as_bytes())
+            .await
+            .unwrap();
+        let mut buf = vec![0u8; 512];
+        let n = s.read(&mut buf).await.unwrap();
+        String::from_utf8_lossy(&buf[..n]).into_owned()
+    }
+
+    #[tokio::test]
+    async fn pane_listener_lock_allows_only_agent_services() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let p = EgressProxy::start(vec![], tx).await.unwrap();
+        p.set_always(vec!["agent.invalid".into()]);
+        let port = p.open_pane("w1-p1").unwrap();
+        assert_eq!(p.open_pane("w1-p1").unwrap(), port);
+        assert_ne!(port, p.port);
+        // 허용 목록에 없는 주소: 거부, 창 표식은 포트로 안다.
+        let r = connect_status(port, "blocked.invalid").await;
+        assert!(r.starts_with("HTTP/1.1 403"), "{r}");
+        let ev = rx.recv().await.unwrap();
+        assert_eq!(ev.tag.as_deref(), Some("w1-p1"));
+        assert!(ev.trusted && !ev.locked);
+        // 잠금: 허용 목록에 있어도 막고, 사유가 잠금이다.
+        p.set_allow(vec!["allowed.invalid".into()]);
+        assert!(p.set_lock("w1-p1", true));
+        assert!(!p.set_lock("w1-p1", true));
+        let r = connect_status(port, "allowed.invalid").await;
+        assert!(r.contains("locked"), "{r}");
+        let ev = rx.recv().await.unwrap();
+        assert!(ev.locked);
+        p.close_pane("w1-p1");
+        assert!(!p.has_pane("w1-p1"));
+    }
 
     #[test]
     fn request_parsing() {

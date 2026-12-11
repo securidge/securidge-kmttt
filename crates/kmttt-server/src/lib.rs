@@ -444,6 +444,78 @@ impl Server {
         }
     }
 
+    /// 잠금 중에도 허용할 에이전트 서비스 주소.
+    pub fn agent_service_hosts(&self) -> Vec<String> {
+        let on = self
+            .policy
+            .lock()
+            .map(|p| p.cfg.sandbox.agent_services)
+            .unwrap_or(true);
+        if on {
+            kmttt_policy::AGENT_SERVICE_HOSTS
+                .iter()
+                .map(|h| h.to_string())
+                .collect()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// 비밀 파일을 읽은 창의 외부 접속을 잠그거나 푼다(D17).
+    /// 전역 모드가 enforce이고 KM-FLOW-001이 enforce일 때만 잠근다. 격리되지 않은 창(none)은
+    /// 프록시를 거치지 않으므로 잠글 수 없다(보호 수준 표시에 그대로 드러난다).
+    pub fn update_egress_lock(self: &Arc<Self>, pane: &str) {
+        let Some(e) = self.egress.get() else { return };
+        let tag = kmttt_sandbox::egress::pane_tag(pane);
+        if !e.has_pane(&tag) {
+            return;
+        }
+        let enforce = self
+            .policy
+            .lock()
+            .map(|p| {
+                use kmttt_policy::pack::Mode;
+                let ap = &p.cfg.action_policy;
+                ap.mode == Mode::Enforce
+                    && ap
+                        .rules
+                        .get("KM-FLOW-001")
+                        .copied()
+                        .unwrap_or(Mode::Enforce)
+                        == Mode::Enforce
+            })
+            .unwrap_or(false);
+        let secret = self
+            .st
+            .lock()
+            .ok()
+            .and_then(|st| {
+                st.panes
+                    .get(pane)
+                    .map(|p| p.marks.active("secret_read").is_some())
+            })
+            .unwrap_or(false);
+        let on = enforce && secret;
+        if e.set_lock(&tag, on) {
+            self.emit(
+                "policy.egress",
+                pane,
+                serde_json::json!({"op": if on { "lock" } else { "unlock" }, "reason": if on { "secret_read" } else { "state_cleared" }}),
+            );
+            self.security_event(
+                Severity::Notice,
+                if on { "policy.egress_locked" } else { "policy.egress_unlocked" },
+                "kmttt",
+                pane,
+                if on {
+                    "outbound access limited to agent services after a secret file was read (KM-FLOW-001)"
+                } else {
+                    "outbound access restored"
+                },
+            );
+        }
+    }
+
     /// 읽지 못한 사용자 룰 팩을 보안 이벤트로 알린다(그 팩은 쓰지 않는다).
     pub fn report_pack_errors(self: &Arc<Self>) {
         let errs = self
@@ -481,6 +553,14 @@ impl Server {
         let (detector, manifest_errors) = Detector::with_user_dir(&paths::manifests_dir());
         if let Some(e) = self.egress.get() {
             e.set_allow(policy.sandbox.effective_egress_allow());
+            e.set_always(if policy.sandbox.agent_services {
+                kmttt_policy::AGENT_SERVICE_HOSTS
+                    .iter()
+                    .map(|h| h.to_string())
+                    .collect()
+            } else {
+                Vec::new()
+            });
         }
         *self.cfg.write().map_err(|_| anyhow::anyhow!("lock"))? = cfg;
         *self.policy.lock().map_err(|_| anyhow::anyhow!("lock"))? =
@@ -597,6 +677,7 @@ pub async fn run(opts: ServerOptions) -> Result<()> {
     let (eg_tx, mut eg_rx) = tokio::sync::mpsc::unbounded_channel();
     match EgressProxy::start(egress_allow, eg_tx).await {
         Ok(p) => {
+            p.set_always(server.agent_service_hosts());
             let _ = server.egress.set(p);
         }
         Err(e) => tracing::warn!("egress proxy unavailable: {e}"),
@@ -615,6 +696,9 @@ pub async fn run(opts: ServerOptions) -> Result<()> {
                             continue;
                         }
                         let caller = s.pane_for_tag(ev.tag.as_deref());
+                        if ev.locked {
+                            s.emit("policy.egress", &caller, serde_json::json!({"op": "blocked", "host": ev.host, "port": ev.port, "reason": "locked"}));
+                        }
                         gate.denied(&caller, &format!("{}:{}", ev.host, ev.port), now)
                     }
                     _ = tick.tick() => gate.flush(now),
