@@ -5,6 +5,7 @@
 
 pub mod action;
 pub mod capability;
+pub mod flow;
 pub mod injection;
 pub mod normalize;
 pub mod pack;
@@ -366,6 +367,8 @@ pub struct PolicyEngine {
     pub packs: Vec<pack::Pack>,
     /// 읽지 못한 사용자 팩(파일, 사유)
     pub pack_errors: Vec<(std::path::PathBuf, String)>,
+    /// 세션 흐름 룰
+    pub flows: flow::FlowSet,
 }
 
 /// 행동 정책 엔진의 판정(기존 도구 규칙과 합친 결과).
@@ -373,6 +376,8 @@ pub struct PolicyEngine {
 pub struct ActionVerdict {
     pub classified: capability::Classified,
     pub pack: pack::PackVerdict,
+    /// 맞은 세션 흐름 룰
+    pub flows: Vec<flow::FlowHit>,
     /// 최종 판정
     pub decision: Option<Decision>,
     /// guard, tool_rule, builtin, pack, default, fallback
@@ -393,6 +398,7 @@ impl PolicyEngine {
             rates: RateLimiter::default(),
             packs: pack::builtin_packs(),
             pack_errors: Vec::new(),
+            flows: flow::builtin_flows(),
         }
     }
 
@@ -416,6 +422,7 @@ impl PolicyEngine {
         ctx: &capability::ClassifyContext,
         legacy: &ToolVerdict,
         canonical: &str,
+        marks: Option<&flow::SessionMarks>,
     ) -> ActionVerdict {
         use sha2::{Digest, Sha256};
         let started = std::time::Instant::now();
@@ -426,7 +433,10 @@ impl PolicyEngine {
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let c = capability::classify(ev, ctx);
             let v = pack::evaluate(&self.packs, &self.cfg.action_policy, &c);
-            (c, v)
+            let f = marks
+                .map(|m| m.evaluate(&self.flows, &self.cfg.action_policy, &c))
+                .unwrap_or_default();
+            (c, v, f)
         }));
         let legacy_by = if legacy.rule_id.starts_with("guard:") {
             "guard"
@@ -442,15 +452,20 @@ impl PolicyEngine {
             ..Default::default()
         };
         match run {
-            Ok((c, v)) => {
+            Ok((c, v, f)) => {
                 out.classified = c;
                 let user_allow = legacy_by == "tool_rule" && legacy.decision == Decision::Allow;
+                let flow_d = flow::enforced_action(&f);
                 let (d, by) = if legacy.decision == Decision::Deny {
                     (Decision::Deny, legacy_by)
                 } else if user_allow {
                     (Decision::Allow, "tool_rule")
                 } else if v.block {
                     (Decision::Deny, "pack")
+                } else if flow_d == Some(Decision::Deny) {
+                    (Decision::Deny, "flow")
+                } else if flow_d == Some(Decision::Ask) {
+                    (Decision::Ask, "flow")
                 } else if legacy.decision == Decision::Ask {
                     (Decision::Ask, legacy_by)
                 } else {
@@ -464,6 +479,7 @@ impl PolicyEngine {
                     )
                 };
                 out.pack = v;
+                out.flows = f;
                 out.decision = Some(d);
                 out.decided_by = by.into();
             }

@@ -68,6 +68,8 @@ pub struct Pane {
     pub job: Option<std::sync::Arc<kmttt_pty::reaper::PaneJob>>,
     /// 이 pane의 에이전트가 이번 세션에 쓴 파일(절대 경로, 최대 512개). 방금 쓴 스크립트 실행 판별용.
     pub fresh_paths: std::collections::BTreeSet<String>,
+    /// 세션 흐름 상태(비밀 파일을 읽음, 외부 내용을 받음 …)
+    pub marks: kmttt_policy::flow::SessionMarks,
 }
 
 pub struct ClientRt {

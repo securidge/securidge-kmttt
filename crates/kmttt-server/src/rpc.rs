@@ -1157,6 +1157,25 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
     let state = match event.as_str() {
         "PreToolUse" | "pre" => {
             let ctx = classify_context(server, &pane, action_ev.as_ref());
+            // 지난 상태를 지우고(기록), 이번 호출 전의 상태로 흐름을 본다.
+            let (marks, expired) = server
+                .st
+                .lock()
+                .ok()
+                .and_then(|mut st| {
+                    st.panes.get_mut(&pane).map(|x| {
+                        let gone = x.marks.expire(Instant::now());
+                        (x.marks.clone(), gone)
+                    })
+                })
+                .unwrap_or_default();
+            for ch in expired {
+                server.emit(
+                    "policy.state",
+                    &pane,
+                    json!({"state": ch.state, "op": ch.op, "count": ch.count}),
+                );
+            }
             let (v, av) = server
                 .policy
                 .lock()
@@ -1164,7 +1183,7 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
                     let v = pol.evaluate_tool_json(&agent, &tool, &input_v, &input);
                     let av = action_ev
                         .as_ref()
-                        .map(|ev| pol.evaluate_action(ev, &ctx, &v, &input));
+                        .map(|ev| pol.evaluate_action(ev, &ctx, &v, &input, Some(&marks)));
                     (v, av)
                 })
                 .map_err(|_| RpcError::internal("lock"))?;
@@ -1173,7 +1192,23 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
                 .as_ref()
                 .map(|a| a.decided_by.clone())
                 .unwrap_or_else(|| "fallback".into());
-            reason = if decided_by == "pack" && first == Decision::Deny {
+            reason = if decided_by == "flow" {
+                let ids: Vec<String> = av
+                    .as_ref()
+                    .map(|a| {
+                        a.flows
+                            .iter()
+                            .filter(|f| f.mode == "enforce")
+                            .map(|f| f.id.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                format!(
+                    "action policy session flow ({}); state: {}",
+                    ids.join(", "),
+                    marks.names().join(", ")
+                )
+            } else if decided_by == "pack" && first == Decision::Deny {
                 let a = av.as_ref().map(|a| &a.pack);
                 let ids: Vec<String> = a
                     .map(|p| p.rules.iter().map(|r| r.id.clone()).collect())
@@ -1247,8 +1282,17 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
                         .into_iter()
                         .collect(),
                     a.pack.score,
-                    a.pack.rules.iter().map(|r| r.id.clone()).collect(),
-                    a.pack.would_block && final_d != Decision::Deny,
+                    a.pack
+                        .rules
+                        .iter()
+                        .map(|r| r.id.clone())
+                        .chain(a.flows.iter().map(|f| f.id.clone()))
+                        .collect(),
+                    (a.pack.would_block
+                        || a.flows
+                            .iter()
+                            .any(|f| f.mode == "observe" && f.action == "deny"))
+                        && final_d != Decision::Deny,
                 ),
                 None => (Vec::new(), 0, Vec::new(), false),
             };
@@ -1268,6 +1312,35 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
                     rules,
                     would_block,
                 });
+            }
+            // 이번 호출로 바뀐 상태를 남긴다.
+            if let (Some(a), Some(ev)) = (&av, action_ev.as_ref()) {
+                let flows = server.policy.lock().map(|p| p.flows.clone()).ok();
+                if let Some(flows) = flows {
+                    let changes = server
+                        .st
+                        .lock()
+                        .ok()
+                        .and_then(|mut st| {
+                            st.panes.get_mut(&pane).map(|x| {
+                                x.marks.observe(
+                                    &flows,
+                                    &ev.tool,
+                                    &a.classified,
+                                    final_d,
+                                    Instant::now(),
+                                )
+                            })
+                        })
+                        .unwrap_or_default();
+                    for ch in changes {
+                        server.emit(
+                            "policy.state",
+                            &pane,
+                            json!({"state": ch.state, "op": ch.op, "count": ch.count}),
+                        );
+                    }
+                }
             }
             let record = verdict_record(
                 &agent,
@@ -1480,6 +1553,7 @@ fn verdict_record(
         r["threshold"] = json!(a.pack.threshold);
         r["strictness"] = json!(a.pack.strictness);
         r["would_block"] = json!(a.pack.would_block);
+        r["flows"] = json!(a.flows);
         r["eval_ms"] = json!(a.eval_ms);
     }
     if let Some((answer, wait_ms)) = approval {

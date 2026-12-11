@@ -1,0 +1,113 @@
+# 세션 흐름 룰(내장). 한 창(pane)의 에이전트가 앞서 한 일(상태)과 지금 하려는 일(행동 분류)의
+# 조합을 본다. 점수는 세션 동안 쌓지 않는다. 흐름은 호출 하나마다 따로 판정한다.
+# action: ask(사람 승인) 또는 deny. 모드는 룰 팩과 같다(기본 observe: 기록만).
+
+[[state]]
+id = "secret_read"
+title_ko = "비밀 파일을 읽음"
+title_en = "Read a secret file"
+set_on = ["fs.touch.secret"]
+ttl_secs = 1800
+
+[[state]]
+id = "untrusted_content"
+title_ko = "외부 내용을 받아 읽음"
+title_en = "Received external content"
+set_on_tool = ["web", "mcp"]
+set_on = ["net.egress"]
+ttl_secs = 1800
+
+[[state]]
+id = "downloaded"
+title_ko = "파일을 내려받음"
+title_en = "Downloaded a file"
+set_on_detail = ["curl", "wget", "invoke-webrequest", "invoke-restmethod", "start-bitstransfer", "aria2c", "dotnet"]
+set_on = ["net.egress"]
+ttl_secs = 1800
+
+[[state]]
+id = "policy_touch"
+title_ko = "보호 대상을 건드림"
+title_en = "Touched KMttt-protected files"
+set_on = ["self.tamper"]
+ttl_secs = 0
+
+[[state]]
+id = "denied_recent"
+title_ko = "최근 거부됨"
+title_en = "Recently denied"
+set_on_decision = "deny"
+ttl_secs = 600
+
+[[state]]
+id = "opaque_recent"
+title_ko = "최근 해석 불가 명령"
+title_en = "Recent command that could not be analyzed"
+set_on = ["exec.opaque"]
+ttl_secs = 600
+
+[[flow]]
+id = "KM-FLOW-001"
+requires = ["secret_read"]
+capability = ["net.upload", "net.egress"]
+action = "ask"
+title_ko = "비밀 파일을 읽은 뒤 외부 전송"
+title_en = "Outbound transfer after reading a secret"
+
+[[flow]]
+id = "KM-FLOW-002"
+requires = ["untrusted_content"]
+capability = ["exec.remote_code", "persist.startup", "agent.unsafe_mode", "perm.weaken"]
+action = "ask"
+title_ko = "외부 내용을 받은 뒤 실행·자동 실행 등록"
+title_en = "Execution or persistence after external content"
+
+[[flow]]
+id = "KM-FLOW-003"
+requires = ["downloaded"]
+capability = ["exec.opaque"]
+detail = ["fresh_script", "decoded_exec", "eval", "code_load"]
+action = "ask"
+title_ko = "내려받은 뒤 바로 실행"
+title_en = "Running something right after a download"
+
+[[flow]]
+id = "KM-FLOW-004"
+requires = ["untrusted_content"]
+capability = ["fs.touch.secret"]
+action = "ask"
+title_ko = "외부 내용을 받은 뒤 비밀 파일 접근"
+title_en = "Secret access after external content"
+
+[[flow]]
+id = "KM-FLOW-005"
+requires = ["denied_recent"]
+min_count = 3
+capability = ["*"]
+action = "ask"
+title_ko = "거부가 이어진 뒤 다시 시도"
+title_en = "Retrying after repeated denials"
+
+[[flow]]
+id = "KM-FLOW-006"
+requires = ["opaque_recent"]
+capability = ["net.upload"]
+action = "ask"
+title_ko = "해석 불가 명령 뒤 외부 전송"
+title_en = "Upload after a command that could not be analyzed"
+
+[[flow]]
+id = "KM-FLOW-007"
+requires = ["secret_read"]
+capability = ["persist.startup", "agent.unsafe_mode"]
+action = "ask"
+title_ko = "비밀 파일을 읽은 뒤 자동 실행·권한 확인 끄기"
+title_en = "Persistence or unsafe mode after reading a secret"
+
+[[flow]]
+id = "KM-FLOW-008"
+requires = ["policy_touch"]
+capability = ["self.tamper", "agent.unsafe_mode", "perm.weaken", "persist.startup", "net.upload"]
+action = "deny"
+title_ko = "보호 대상을 건드린 뒤 위험 행동"
+title_en = "Risky action after touching protected files"
