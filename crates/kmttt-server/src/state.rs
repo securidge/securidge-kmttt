@@ -70,6 +70,111 @@ pub struct Pane {
     pub fresh_paths: std::collections::BTreeSet<String>,
     /// 세션 흐름 상태(비밀 파일을 읽음, 외부 내용을 받음 …)
     pub marks: kmttt_policy::flow::SessionMarks,
+    /// 이 창 전용 이그레스 프록시 포트(격리된 창만)
+    pub egress_port: Option<u16>,
+    pub egress_locked: bool,
+}
+
+/// 보호 수준 계산에 필요한 설정 요약.
+#[derive(Debug, Clone, Default)]
+pub struct ProtCtx {
+    pub action_enforce: bool,
+    pub builtin_rules: bool,
+    pub egress_enforce: bool,
+    pub container_network_none: bool,
+    pub ledger_ok: bool,
+}
+
+/// 창 하나의 보호 수준. 에이전트가 없는 창은 None.
+pub fn protection_of(p: &Pane, hooks: &[AgentHookStatus], ctx: &ProtCtx) -> Option<Protection> {
+    let a = p.agent.as_ref()?;
+    let mut checks = Vec::new();
+    let hook_state = hooks
+        .iter()
+        .find(|h| h.agent == a.kind)
+        .map(|h| h.state.as_str());
+    let hookable = matches!(a.kind.as_str(), "claude" | "codex");
+    let (hook_ok, note) = if !hookable {
+        (false, "observe_only")
+    } else {
+        match hook_state {
+            Some("ok") if a.hooked => (true, ""),
+            Some("ok") => (true, "no_call_yet"),
+            Some("fail_open") => (false, "fail_open"),
+            Some(other) => (false, other),
+            None => (false, "unknown"),
+        }
+    };
+    checks.push(ProtectionCheck {
+        id: "hook".into(),
+        ok: hook_ok,
+        note: note.into(),
+    });
+    checks.push(ProtectionCheck {
+        id: "rules".into(),
+        ok: ctx.builtin_rules,
+        note: if ctx.builtin_rules {
+            ""
+        } else {
+            "builtin_disabled"
+        }
+        .into(),
+    });
+    checks.push(ProtectionCheck {
+        id: "action_policy".into(),
+        ok: ctx.action_enforce,
+        note: if ctx.action_enforce {
+            "enforce"
+        } else {
+            "observe"
+        }
+        .into(),
+    });
+    let strength = p.profile.strength();
+    let files = matches!(strength, "medium" | "high");
+    checks.push(ProtectionCheck {
+        id: "isolation_files".into(),
+        ok: files,
+        note: match strength {
+            "none" => "none",
+            "low" => "windows_restricted",
+            _ => "",
+        }
+        .into(),
+    });
+    let net = match p.profile {
+        kmttt_sandbox::Profile::None => false,
+        kmttt_sandbox::Profile::Container => ctx.container_network_none,
+        _ => ctx.egress_enforce && p.egress_port.is_some() && files,
+    };
+    checks.push(ProtectionCheck {
+        id: "isolation_network".into(),
+        ok: net,
+        note: if p.egress_locked {
+            "locked"
+        } else if net {
+            ""
+        } else {
+            "not_enforced"
+        }
+        .into(),
+    });
+    checks.push(ProtectionCheck {
+        id: "ledger".into(),
+        ok: ctx.ledger_ok,
+        note: String::new(),
+    });
+    let level = if !hook_ok {
+        "none"
+    } else if checks.iter().all(|c| c.ok) {
+        "full"
+    } else {
+        "partial"
+    };
+    Some(Protection {
+        level: level.into(),
+        checks,
+    })
 }
 
 pub struct ClientRt {
@@ -127,6 +232,8 @@ pub struct State {
     pub would_block_today: u64,
     /// 마지막 훅 등록 점검 결과
     pub hooks: Vec<AgentHookStatus>,
+    /// 보호 수준 계산에 쓰는 정책 요약(서버가 설정을 읽을 때 갱신)
+    pub prot: ProtCtx,
     /// pane별 아직 기록하지 않은 출력(바이트 수, 텍스트)
     pub out_acc: HashMap<String, (u64, String)>,
     /// 서버가 실행한 플러그인 프로세스 → 플러그인 이름
@@ -308,6 +415,9 @@ impl State {
             procs: p.usage.2,
             last_line: redact(&p.screen.last_line()).chars().take(200).collect(),
             blocked_calls: p.blocked_calls,
+            protection: protection_of(p, &self.hooks, &self.prot),
+            flow_states: p.marks.names(),
+            egress_locked: p.egress_locked,
         }
     }
 

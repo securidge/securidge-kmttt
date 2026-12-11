@@ -885,6 +885,12 @@
         h("span", { class: "muted ph-kind", text: kind }),
         h("span", { class: "ph-st st-" + st, text: t("state." + st) }),
       );
+      if (p.protection) {
+        const lv = p.protection.level;
+        badge.append(h("button", { class: "chip chip-btn ph-prot lv-" + lv, type: "button", title: t("pl.click"), onclick: stop(() => dlgProtectionLevel(p)) }, protIcon(lv) + " " + t("pl." + lv)));
+      }
+      if (p.egress_locked) badge.append(h("span", { class: "chip bad ph-lock", title: t("pl.locked.h"), text: "🔒 " + t("pl.locked") }));
+      if (p.flow_states && p.flow_states.length) badge.append(h("span", { class: "chip ph-flow", title: t("pl.flow.h", { s: p.flow_states.map((x) => t("fs." + x)).join(", ") }), text: "⚑ " + p.flow_states.length }));
     } else {
       badge.append(h("span", { class: "muted ph-name", text: baseName(p.title || p.command || t("cc.shell")).slice(0, 40) }));
       badge.append(h("button", { class: "mini primary", type: "button", title: t("task.agent.h"), onclick: stop(() => dlgStartAgent(id)) }, "▶ " + t("act.start_agent")));
@@ -2008,6 +2014,22 @@
       head.append(h("span", { class: "chip " + (c.integrity.ok ? "ok" : "bad"), text: c.integrity.ok ? t("cc.integrity_ok", { n: c.integrity.records }) : t("cc.integrity_bad") }));
       head.append(h("span", { class: "chip", text: t("cc.blocked_today", { n: c.blocked_today || 0 }) }));
     }
+    if (c && c.action_policy && c.action_policy.mode) {
+      const ap = c.action_policy;
+      head.append(
+        h(
+          "button",
+          { class: "chip chip-btn" + (ap.mode === "enforce" ? " ok" : ""), type: "button", title: t("apol.chip.h"), onclick: () => dlgSettings("action") },
+          t("apol.chip", { mode: t("apol.mode." + ap.mode), n: ap.rules_active, e: ap.rules_enforce }),
+        ),
+      );
+      if (c.would_block_today) head.append(h("span", { class: "chip warn", title: t("tl.would_block.h"), text: t("cc.would_block_today", { n: c.would_block_today }) }));
+      if (ap.pack_errors) head.append(h("span", { class: "chip bad", text: t("apol.pack_errors", { n: ap.pack_errors }) }));
+    }
+    for (const hk of (c && c.hooks) || []) {
+      if (hk.state === "ok" || hk.state === "absent") continue;
+      head.append(h("span", { class: "chip bad", title: t("hk.h"), text: t("hk.chip", { a: hk.agent, s: t("pl.n." + hk.state) }) }));
+    }
     head.append(h("button", { class: "btn small", type: "button", onclick: () => runAction("verify") }, t("act.verify")));
     v.append(head);
     const ps = snap().panes.slice().sort((a, b) => {
@@ -2042,6 +2064,8 @@
             h("span", { text: t("cc.cpu") + " " + (p.cpu || 0).toFixed(0) + "%" }),
             h("span", { text: t("cc.mem") + " " + fmtBytes(p.mem_bytes || 0) }),
             p.blocked_calls ? h("span", { class: "warn-text", text: t("cc.blocked_calls", { n: p.blocked_calls }) }) : null,
+            p.protection ? h("button", { class: "chip chip-btn ph-prot lv-" + p.protection.level, type: "button", onclick: () => dlgProtectionLevel(p) }, protIcon(p.protection.level) + " " + t("pl." + p.protection.level)) : null,
+            p.egress_locked ? h("span", { class: "chip bad", title: t("pl.locked.h"), text: "🔒 " + t("pl.locked") }) : null,
           ),
           h("pre", { class: "lastline", text: p.last_line || "" }),
           h(
@@ -2054,6 +2078,7 @@
       );
     }
     v.append(grid);
+    v.append(renderTimeline(c || {}));
   }
 
   function renderApprovals() {
@@ -2721,6 +2746,75 @@
     );
   }
 
+  const protIcon = (lv) => (lv === "full" ? "🛡" : lv === "partial" ? "◐" : "○");
+  async function dlgProtectionLevel(p) {
+    const pr = p.protection || { level: "none", checks: [] };
+    const list = h("ul", { class: "prot-checks" });
+    for (const c of pr.checks) {
+      list.append(
+        h(
+          "li",
+          { class: c.ok ? "ok" : "no" },
+          h("span", { class: "mark", text: c.ok ? "✓" : "✕" }),
+          h("b", { text: t("pl.c." + c.id) }),
+          c.note ? h("span", { class: "muted", text: " — " + t("pl.n." + c.note) }) : null,
+        ),
+      );
+    }
+    const body = h(
+      "div",
+      null,
+      h("p", { text: t("pl.level." + pr.level) }),
+      list,
+      p.flow_states && p.flow_states.length ? h("p", { class: "muted", text: t("pl.flow.h", { s: p.flow_states.map((x) => t("fs." + x)).join(", ") }) }) : null,
+      h("p", { class: "muted small", text: t("pl.help") }),
+    );
+    const v = await modal({ title: t("pl.title", { p: agentLabel(p) }), body, wide: true, buttons: [{ label: t("act.settings"), value: "set" }, { label: t("dlg.close"), value: null, primary: true }] });
+    if (v === "set") dlgSettings("action");
+  }
+
+  function decisionLabel(tc) {
+    const d = tc.decision || "allow";
+    if (d === "deny" || d.endsWith("deny")) return h("span", { class: "chip bad", text: t("tl.denied") });
+    if (d.startsWith("ask")) return h("span", { class: "chip", text: t("tl.asked") });
+    if (tc.would_block) return h("span", { class: "chip warn", title: t("tl.would_block.h"), text: t("tl.would_block") });
+    return h("span", { class: "chip ok", text: t("tl.allowed") });
+  }
+
+  function renderTimeline(c) {
+    const box = h("div", { class: "timeline" }, h("h3", { text: t("tl.title") }));
+    const rows = (c.tools || []).slice(0, 60);
+    if (!rows.length) {
+      box.append(h("p", { class: "muted", text: t("tl.empty") }));
+      return box;
+    }
+    const tb = h("tbody");
+    for (const tc of rows) {
+      tb.append(
+        h(
+          "tr",
+          { class: tc.would_block ? "wb" : "" },
+          h("td", { class: "muted", text: fmtTime(tc.ts_ms) }),
+          h("td", { text: describePane(tc.pane) }),
+          h("td", { text: tc.tool }),
+          h("td", { class: "mono sum", title: tc.summary, text: tc.summary }),
+          h("td", null, (tc.capabilities || []).map((x) => h("span", { class: "chip cap", title: x, text: t("cap." + x) }))),
+          h("td", { class: "num", title: (tc.rules || []).join(", "), text: tc.score ? String(tc.score) : "" }),
+          h("td", null, decisionLabel(tc)),
+        ),
+      );
+    }
+    box.append(
+      h(
+        "table",
+        { class: "tl" },
+        h("thead", null, h("tr", null, ["time", "pane", "tool", "summary", "caps", "score", "decision"].map((k) => h("th", { text: t("tl.col." + k) })))),
+        tb,
+      ),
+    );
+    return box;
+  }
+
   async function dlgProtection(prof) {
     const rows = STRENGTH[S.lang === "ko" ? "ko" : "en"][osKey()];
     const body = h(
@@ -3000,7 +3094,42 @@
       fileNote("config"),
     );
 
-    const panes = { general, policy, sandbox, ledger, connection };
+    // 행동 정책
+    const ap = pol.action_policy || { mode: "observe", strictness: 1, score_threshold: 5, rules: {} };
+    const MODE_RANK = { off: 0, observe: 1, enforce: 2 };
+    const action = h(
+      "div",
+      null,
+      h("p", { class: "f-help", text: t("apol.intro") }),
+      field(
+        t("apol.mode"),
+        sel([["observe", t("apol.mode.observe")], ["enforce", t("apol.mode.enforce")], ["off", t("apol.mode.off")]], ap.mode, (v) => {
+          set("policy", ["action_policy", "mode"], v);
+          if (MODE_RANK[v] < MODE_RANK[ap.mode]) weaker.push(t("apol.mode") + ": " + t("apol.mode." + ap.mode) + " → " + t("apol.mode." + v));
+        }),
+        t("apol.mode.help"),
+      ),
+      field(
+        t("apol.strictness"),
+        sel([["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]], String(ap.strictness || 1), (v) => {
+          const n = parseInt(v, 10);
+          set("policy", ["action_policy", "strictness"], n);
+          if (n < (ap.strictness || 1)) weaker.push(t("apol.strictness"));
+        }),
+        t("apol.strictness.help"),
+      ),
+      field(
+        t("apol.threshold"),
+        num(ap.score_threshold || 5, (v) => {
+          set("policy", ["action_policy", "score_threshold"], v);
+          if (v > (ap.score_threshold || 5)) weaker.push(t("apol.threshold"));
+        }, 2, 50),
+        t("apol.threshold.help"),
+      ),
+      h("p", { class: "f-help", text: t("apol.rules.help") }),
+      fileNote("policy"),
+    );
+    const panes = { general, policy, action, sandbox, ledger, connection };
     const tabsEl = h("div", { class: "set-tabs" });
     const content = h("div", { class: "set-content" });
     const show = (k) => {

@@ -444,6 +444,32 @@ impl Server {
         }
     }
 
+    /// 보호 수준 계산용 설정 요약을 다시 만든다.
+    pub fn refresh_prot_ctx(&self) {
+        let (action_enforce, builtin_rules, egress_enforce, container_network_none) = self
+            .policy
+            .lock()
+            .map(|p| {
+                (
+                    p.cfg.action_policy.mode == kmttt_policy::pack::Mode::Enforce,
+                    !p.cfg.disable_builtin_tool_rules,
+                    p.cfg.sandbox.egress_enforce,
+                    p.cfg.sandbox.container_network == "none",
+                )
+            })
+            .unwrap_or_default();
+        if let Ok(mut st) = self.st.lock() {
+            let ledger_ok = st.prot.ledger_ok;
+            st.prot = state::ProtCtx {
+                action_enforce,
+                builtin_rules,
+                egress_enforce,
+                container_network_none,
+                ledger_ok,
+            };
+        }
+    }
+
     /// 잠금 중에도 허용할 에이전트 서비스 주소.
     pub fn agent_service_hosts(&self) -> Vec<String> {
         let on = self
@@ -496,6 +522,11 @@ impl Server {
             })
             .unwrap_or(false);
         let on = enforce && secret;
+        if let Ok(mut st) = self.st.lock() {
+            if let Some(p) = st.panes.get_mut(pane) {
+                p.egress_locked = on;
+            }
+        }
         if e.set_lock(&tag, on) {
             self.emit(
                 "policy.egress",
@@ -563,13 +594,42 @@ impl Server {
             });
         }
         *self.cfg.write().map_err(|_| anyhow::anyhow!("lock"))? = cfg;
+        let old_ap = self
+            .policy
+            .lock()
+            .map(|p| p.cfg.action_policy.clone())
+            .unwrap_or_default();
+        let new_ap = policy.action_policy.clone();
         *self.policy.lock().map_err(|_| anyhow::anyhow!("lock"))? =
             PolicyEngine::new(policy).with_user_packs(&paths::rules_dir());
+        if old_ap.mode != new_ap.mode
+            || old_ap.strictness != new_ap.strictness
+            || old_ap.rules != new_ap.rules
+        {
+            self.emit(
+                "policy.mode",
+                "user",
+                json!({"from": old_ap.mode.as_str(), "to": new_ap.mode.as_str(), "strictness": new_ap.strictness, "threshold": new_ap.score_threshold, "rule_overrides": new_ap.rules.len()}),
+            );
+            self.security_event(
+                Severity::Notice,
+                "policy.mode",
+                "user",
+                "",
+                &format!(
+                    "action policy mode {} -> {} (strictness {})",
+                    old_ap.mode.as_str(),
+                    new_ap.mode.as_str(),
+                    new_ap.strictness
+                ),
+            );
+        }
         *self.redactor.write().map_err(|_| anyhow::anyhow!("lock"))? = redactor;
         *self.detector.write().map_err(|_| anyhow::anyhow!("lock"))? = detector;
         *self.plugins.write().map_err(|_| anyhow::anyhow!("lock"))? =
             plugins::load_all(&paths::plugins_dir());
         self.report_pack_errors();
+        self.refresh_prot_ctx();
         let hash = kmttt_redact::fingerprint(&policy_text);
         self.emit(
             "config.reload",
@@ -672,6 +732,7 @@ pub async fn run(opts: ServerOptions) -> Result<()> {
         stopping: std::sync::atomic::AtomicBool::new(false),
     });
     server.report_pack_errors();
+    server.refresh_prot_ctx();
 
     // 이그레스 프록시: 거부된 연결은 보안 이벤트로.
     let (eg_tx, mut eg_rx) = tokio::sync::mpsc::unbounded_channel();

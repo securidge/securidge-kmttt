@@ -611,8 +611,12 @@ pub fn refresh_integrity(server: &Arc<Server>, emit_on_fail: bool) {
         };
         let failed = !status.ok;
         let detail = status.detail.clone();
+        let ok = status.ok;
         if let Ok(mut i) = s.integrity.lock() {
             *i = status;
+        }
+        if let Ok(mut st) = s.st.lock() {
+            st.prot.ledger_ok = ok;
         }
         if failed && emit_on_fail {
             let s2 = s.clone();

@@ -339,6 +339,36 @@ fn draw_summary(f: &mut Frame, cs: &ControlState, lang: &str, area: Rect) {
             format!("⊘ {blocked} {} ", t(lang, "control.summary_blocked")),
             Style::default().fg(if blocked > 0 { Color::Red } else { Color::Gray }),
         ),
+        Span::styled(
+            {
+                let wb: u64 = cs
+                    .machines
+                    .iter()
+                    .filter_map(|m| m.snap.as_ref().map(|s| s.would_block_today))
+                    .sum();
+                if wb > 0 {
+                    format!("△ {wb} {} ", t(lang, "control.would_block"))
+                } else {
+                    String::new()
+                }
+            },
+            Style::default().fg(Color::Yellow),
+        ),
+        Span::styled(
+            cs.machines
+                .iter()
+                .find_map(|m| m.snap.as_ref().map(|s| s.action_policy.mode.clone()))
+                .filter(|m| !m.is_empty())
+                .map(|m| {
+                    format!(
+                        "{} {} ",
+                        t(lang, "control.action_policy"),
+                        t(lang, &format!("control.mode.{m}"))
+                    )
+                })
+                .unwrap_or_default(),
+            Style::default().fg(Color::Cyan),
+        ),
         Span::raw(" │ "),
         Span::styled(
             if ok {
@@ -434,7 +464,25 @@ fn draw_agents(f: &mut Frame, cs: &ControlState, lang: &str, area: Rect) {
                     Style::default().fg(Color::Red),
                 )),
                 Cell::from(format!("{:.0}% {}", p.cpu, bytes(p.mem_bytes))),
-                Cell::from(Span::styled(hooked, Style::default().fg(Color::DarkGray))),
+                Cell::from(match &p.protection {
+                    Some(pr) => Span::styled(
+                        format!(
+                            "{}{}",
+                            match pr.level.as_str() {
+                                "full" => "full",
+                                "partial" => "part",
+                                _ => "none",
+                            },
+                            if p.egress_locked { "🔒" } else { "" }
+                        ),
+                        Style::default().fg(match pr.level.as_str() {
+                            "full" => Color::Green,
+                            "partial" => Color::Yellow,
+                            _ => Color::Red,
+                        }),
+                    ),
+                    None => Span::styled(hooked, Style::default().fg(Color::DarkGray)),
+                }),
                 Cell::from(Span::styled(
                     p.last_line.clone(),
                     Style::default().fg(Color::DarkGray),
@@ -452,7 +500,7 @@ fn draw_agents(f: &mut Frame, cs: &ControlState, lang: &str, area: Rect) {
         Constraint::Length(17),
         Constraint::Length(4),
         Constraint::Length(9),
-        Constraint::Length(6),
+        Constraint::Length(7),
         Constraint::Fill(1),
     ];
     let header = Row::new(vec![
@@ -464,7 +512,7 @@ fn draw_agents(f: &mut Frame, cs: &ControlState, lang: &str, area: Rect) {
         "sandbox",
         "⊘",
         "cpu mem",
-        "signal",
+        "protect",
         "last line",
     ])
     .style(Style::default().fg(Color::DarkGray));
@@ -598,7 +646,31 @@ fn draw_tools(f: &mut Frame, cs: &ControlState, lang: &str, area: Rect) {
                 ),
                 Span::styled(format!("{} ", tc.pane), Style::default().fg(Color::Cyan)),
                 Span::raw(format!("{} {} ", tc.tool, tc.summary)),
+                Span::styled(
+                    if tc.capabilities.is_empty() {
+                        String::new()
+                    } else {
+                        format!("[{}] ", tc.capabilities.join(","))
+                    },
+                    Style::default().fg(Color::Magenta),
+                ),
+                Span::styled(
+                    if tc.score > 0 {
+                        format!("{}pt ", tc.score)
+                    } else {
+                        String::new()
+                    },
+                    Style::default().fg(Color::DarkGray),
+                ),
                 Span::styled(tc.decision.clone(), Style::default().fg(c)),
+                Span::styled(
+                    if tc.would_block {
+                        format!(" {}", t(lang, "control.would_block"))
+                    } else {
+                        String::new()
+                    },
+                    Style::default().fg(Color::Black).bg(Color::Yellow),
+                ),
             ])
             .style(sel_style(active, i, cs.sel))
         })

@@ -446,3 +446,25 @@ dl.glossary dd { margin: 0; color: var(--text); }
 .step.done .sn { color: var(--ok); border-color: var(--ok); }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* 보호 수준·행동 정책 */
+.chip.warn { border-color: var(--warn); color: var(--warn); }
+.ph-prot { margin-left: 6px; }
+.ph-prot.lv-full { border-color: var(--ok); color: var(--ok); }
+.ph-prot.lv-partial { border-color: var(--warn); color: var(--warn); }
+.ph-prot.lv-none { border-color: var(--bad); color: var(--bad); }
+.ph-lock, .ph-flow { margin-left: 4px; }
+.prot-checks { list-style: none; padding: 0; margin: 8px 0; }
+.prot-checks li { padding: 3px 0; }
+.prot-checks li .mark { display: inline-block; width: 1.4em; font-weight: 700; }
+.prot-checks li.ok .mark { color: var(--ok); }
+.prot-checks li.no .mark { color: var(--bad); }
+.timeline { margin-top: 16px; }
+.timeline h3 { font-size: 13px; margin: 0 0 6px; }
+table.tl { width: 100%; border-collapse: collapse; font-size: 12px; }
+table.tl th { text-align: left; font-weight: 600; color: var(--muted, inherit); border-bottom: 1px solid var(--line); padding: 3px 6px; }
+table.tl td { border-bottom: 1px solid var(--line); padding: 3px 6px; vertical-align: top; }
+table.tl td.sum { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.tl td.num { text-align: right; }
+table.tl tr.wb td { background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.chip.cap { margin: 0 3px 2px 0; }

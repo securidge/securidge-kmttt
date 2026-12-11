@@ -125,6 +125,33 @@ pub struct PaneInfo {
     pub last_line: String,
     /// 이 pane의 정책 차단 건수
     pub blocked_calls: u32,
+    /// 보호 수준(에이전트 창만). 실제로 강제되는 것보다 강하게 표시하지 않는다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protection: Option<Protection>,
+    /// 지금 켜진 세션 흐름 상태(secret_read 등)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flow_states: Vec<String>,
+    /// 외부 접속 잠금 중
+    #[serde(default)]
+    pub egress_locked: bool,
+}
+
+/// 창 하나의 보호 수준과 점검표.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct Protection {
+    /// full, partial, none
+    pub level: String,
+    pub checks: Vec<ProtectionCheck>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ProtectionCheck {
+    /// hook, rules, action_policy, isolation_files, isolation_network, ledger
+    pub id: String,
+    pub ok: bool,
+    /// 상태를 설명하는 고정 코드(예: observe, fail_open, observe_only, windows_restricted)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

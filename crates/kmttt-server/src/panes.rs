@@ -171,6 +171,8 @@ impl Server {
             blocked_calls: 0,
             fresh_paths: Default::default(),
             marks: Default::default(),
+            egress_port: egress.filter(|port| self.egress.get().is_some_and(|e| e.port != *port)),
+            egress_locked: false,
             usage: (0.0, 0, 0),
             hook_at: None,
             fg: None,
