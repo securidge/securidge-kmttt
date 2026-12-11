@@ -316,6 +316,10 @@ macOS에서는 Ctrl 대신 ⌘를 씁니다.
 
 **Linux**: `kmttt uninstall --yes`로 훅·설정을 정리한 뒤 `sudo apt remove k-mttt-desktop`(패키지 이름은 빌드 도구가 만든 것입니다).
 
+**macOS**: 터미널에서 `/Applications/KMttt\ Desktop.app/Contents/MacOS/kmttt uninstall --yes`로 훅·설정을 정리한 뒤 앱을 휴지통으로 옮기세요.
+
+> **훅을 먼저 지우세요.** Claude Code 2.1.295 이상에서 KMttt 훅은 실패하면 도구 호출을 막도록 등록됩니다. 훅을 지우지 않고 프로그램 파일만 지우면 Claude Code가 모든 터미널에서 도구를 쓰지 못합니다. 이미 그렇게 됐다면 `~/.claude/settings.json`의 `hooks`에서 `kmttt hook claude`가 들어간 항목을 직접 지우세요.
+
 ## 14. 이 프로그램이 하는 일과 하지 않는 일(보안)
 
 - 모든 판단(승인, 보안 정책, 격리 수준, 기록, 민감정보 마스킹)은 KMttt 서버가 합니다. 데스크톱 앱은 터미널 화면(TUI)과 같은 권한만 가진 "사람용 화면"입니다.
