@@ -627,7 +627,11 @@ fn install_with(agent: &str, replace: bool) -> Result<String> {
                     continue;
                 }
                 // 승인 대기열을 기다릴 수 있도록 PreToolUse 제한 시간을 넉넉히 둔다.
-                let timeout = if *ev == "PreToolUse" { 300 } else { 30 };
+                let timeout = if *ev == "PreToolUse" {
+                    codex_hook_timeout().max(300)
+                } else {
+                    30
+                };
                 let mut handler = json!({"type": "command", "command": format!("\"{}\" hook claude {ev}", exe()), "timeout": timeout});
                 if fail_closed {
                     // 훅이 시작하지 못하거나 시간이 지나거나 0·2 말고 다른 코드로 끝나면 도구 호출을 막는다.
@@ -1005,7 +1009,7 @@ fn codex_hooks_file() -> PathBuf {
     codex_config().with_file_name("hooks.json")
 }
 
-/// Codex 훅 제한 시간: KMttt 승인 대기 시간 + 30초. 그보다 짧으면 승인 전에 Codex가 훅을 끊는다.
+/// 훅 제한 시간: KMttt 승인 대기 시간 + 30초. 그보다 짧으면 승인 전에 에이전트가 훅을 끊는다(Claude 훅은 최소 300초).
 fn codex_hook_timeout() -> u64 {
     kmttt_policy::PolicyConfig::load(&kmttt_core::paths::policy_file())
         .map(|p| p.defaults.ask_timeout_secs)

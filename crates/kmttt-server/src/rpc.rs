@@ -1234,6 +1234,22 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
                         .lock()
                         .map(|x| x.cfg.defaults.ask_timeout_secs)
                         .unwrap_or(120);
+                    let ap = av.as_ref().map(|a| kmttt_proto::types::ApprovalPolicy {
+                        capabilities: a
+                            .classified
+                            .capabilities
+                            .iter()
+                            .map(|c| c.id.clone())
+                            .collect::<std::collections::BTreeSet<_>>()
+                            .into_iter()
+                            .collect(),
+                        rules: a.pack.rules.iter().map(|r| r.id.clone()).collect(),
+                        score: a.pack.score,
+                        threshold: a.pack.threshold,
+                        flows: a.flows.iter().map(|f| f.id.clone()).collect(),
+                        states: marks.names(),
+                        decided_by: a.decided_by.clone(),
+                    });
                     let t0 = Instant::now();
                     let ok = server
                         .ask(
@@ -1243,6 +1259,7 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
                             &format!("{summary}  — {reason}"),
                             timeout,
                             None,
+                            ap,
                         )
                         .await;
                     approval = Some((ok, t0.elapsed().as_millis() as u64));

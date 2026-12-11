@@ -255,6 +255,33 @@ pub struct Approval {
     /// "이 세션 동안 허용"을 고를 수 있는 요청인가(창 사이 동작만, 도구 호출은 아님)
     #[serde(default)]
     pub session_ok: bool,
+    /// 행동 정책이 본 내용(도구 호출 승인일 때만). 승인 화면에 근거로 보여 준다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<ApprovalPolicy>,
+}
+
+/// 승인 요청에 붙는 행동 정책 근거.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ApprovalPolicy {
+    /// 분류된 행동(capability id)
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    /// 일치한 규칙 id
+    #[serde(default)]
+    pub rules: Vec<String>,
+    #[serde(default)]
+    pub score: u32,
+    #[serde(default)]
+    pub threshold: u32,
+    /// 일치한 세션 흐름 규칙 id
+    #[serde(default)]
+    pub flows: Vec<String>,
+    /// 이 창의 현재 세션 상태
+    #[serde(default)]
+    pub states: Vec<String>,
+    /// 판정을 정한 단계(guard, builtin, tool_rule, pack, flow, default, fallback)
+    #[serde(default)]
+    pub decided_by: String,
 }
 
 /// 에이전트 간 메시지 흐름 한 건.

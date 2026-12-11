@@ -2081,6 +2081,26 @@
     v.append(renderTimeline(c || {}));
   }
 
+  // 도구 호출 승인일 때 행동 정책이 본 근거(행동 분류, 규칙, 점수, 세션 상태).
+  function approvalBasis(p) {
+    if (!p) return [];
+    const out = [];
+    if (p.capabilities && p.capabilities.length) {
+      out.push(h("dt", { text: t("ap.caps") }), h("dd", null, p.capabilities.map((x) => h("span", { class: "chip cap", title: x, text: t("cap." + x) }))));
+    }
+    if (p.rules && p.rules.length) {
+      out.push(h("dt", { text: t("ap.rules") }), h("dd", { class: "mono", text: p.rules.join(", ") + "  ·  " + t("ap.score", { s: p.score, t: p.threshold }) }));
+    }
+    if (p.flows && p.flows.length) {
+      out.push(h("dt", { text: t("ap.flows") }), h("dd", { class: "mono", text: p.flows.join(", ") }));
+    }
+    if (p.states && p.states.length) {
+      out.push(h("dt", { text: t("ap.states") }), h("dd", { text: p.states.map((x) => t("fs." + x)).join(", ") }));
+    }
+    if (p.decided_by) out.push(h("dt", { text: t("ap.decided_by") }), h("dd", { text: t("ap.by." + p.decided_by) }));
+    return out;
+  }
+
   function renderApprovals() {
     const v = clear($("#view-approvals"));
     const grants = S.grants || [];
@@ -2122,6 +2142,7 @@
             h("dd", { text: describePane(a.target) }),
             h("dt", { text: t("ap.detail") }),
             h("dd", null, h("pre", { class: "mono", text: a.detail || "" })),
+            ...approvalBasis(a.policy),
           ),
           h("p", {
             class: "muted",

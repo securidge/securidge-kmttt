@@ -312,7 +312,15 @@ impl Server {
                 .map(|p| p.cfg.defaults.ask_timeout_secs)
                 .unwrap_or(120);
             let allowed = self
-                .ask(&label, action, &tlabel, detail, timeout, grant_key.clone())
+                .ask(
+                    &label,
+                    action,
+                    &tlabel,
+                    detail,
+                    timeout,
+                    grant_key.clone(),
+                    None,
+                )
                 .await;
             decision = if allowed {
                 Decision::Allow
@@ -383,6 +391,7 @@ impl Server {
     }
 
     /// 승인 대기열에 올리고 결정을 기다린다.
+    #[allow(clippy::too_many_arguments)]
     pub async fn ask(
         self: &Arc<Self>,
         caller: &str,
@@ -391,6 +400,7 @@ impl Server {
         detail: &str,
         timeout_secs: u64,
         grant_key: Option<String>,
+        policy: Option<kmttt_proto::types::ApprovalPolicy>,
     ) -> bool {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let info = {
@@ -407,6 +417,7 @@ impl Server {
                 target: target.into(),
                 detail: self.redact(detail).chars().take(500).collect(),
                 session_ok: grant_key.is_some(),
+                policy,
             };
             st.approvals.push(crate::state::PendingApproval {
                 info: info.clone(),
@@ -652,6 +663,7 @@ mod tests {
                 target: "w2:p1".into(),
                 detail: "test request".into(),
                 session_ok: key.is_some(),
+                policy: None,
             },
             tx: Some(tx),
             grant_key: key.map(String::from),
