@@ -58,7 +58,7 @@ Each pane header shows the agent state plus its protection status (Protection: f
 - **Install**: from Releases, get `kmttt-desktop-windows-x86_64-setup.exe`. It ships with `kmttt.exe`. The installer opens with a **personal, non-commercial project notice** and installs for your account only (no admin rights). Linux: `.deb`; macOS (Apple Silicon): `.app.zip`. For SmartScreen or Gatekeeper warnings on first launch, see [below](#first-launch-warnings).
 - **First run** walks you through four steps (language → isolation level → project folder → first AI agent).
 - **AI usage**: the bottom-left panel shows how much Claude Code and Codex usage is **left (%) and a reset countdown** ("Resets in 4h 30m"). Claude needs a one-time [Connect] and works on Pro/Max plans only ([guide section 7](docs/USER_GUIDE.md#7-ai-usage-what-is-left-and-when-it-resets)).
-- **Help**: `F1` or [? Guide] has getting started, how-tos, shortcuts, a glossary, and about/uninstall. The 💡 line tells you what to do next.
+- **Help**: `F1` or [? Guide] has getting started, how-tos, shortcuts, a glossary, and about/uninstall. When there is no alert, the 💡 suggested next step line tells you what to do next.
 - **Command palette**: press `Ctrl+Shift+P` and type what you want to do ("split", "approve", "usage").
 - **Uninstall**: Windows Settings → Apps → KMttt Desktop → Uninstall. It stops the server, removes the hooks and status line this copy registered in Claude/Codex (restoring your own Claude status line and the Codex `notify` it saved), and asks whether to delete settings and the audit log (default: keep).
 
@@ -73,6 +73,10 @@ Each pane header shows the agent state plus its protection status (Protection: f
 | Hand off work when a limit runs low | [Hand off] in AI usage → review the summary → confirm |
 | Change the security policy or isolation | [⚙ Settings] → [Security policy] / [Isolation] → [Save] (changes that weaken security ask again) |
 | Copy and paste | Drag to select → `Ctrl+Shift+C` / `Ctrl+Shift+V` (also `Ctrl+V` on Windows), or right-click |
+
+Approval requests are answered straight from the banner at the top of the window. Requests between agents also offer [Allow for this session]; active session approvals are revoked in the Approvals tab ([guide section 6](docs/USER_GUIDE.md#6-answering-approval-requests)).
+
+![Approval banner: time left, Allow once Alt+Y, Allow for this session Alt+Shift+Y, Deny Alt+N, Details](docs/images/desktop/approval-banner.png)
 
 The desktop app's security design is in [decisions D23–D26](docs/DECISIONS.md) and the [security review](docs/SECURITY-REVIEW.md). In short: the webview only loads the screens built into the app (no remote content), and it can call only an allow-listed set of server methods. A desktop app started inside a pane or by an automation tool is refused by the server.
 

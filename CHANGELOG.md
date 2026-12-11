@@ -5,6 +5,7 @@
 - 승인 알림 막대에 "null" 글자가 보이던 문제를 고쳤습니다 / Fixed a stray "null" label in the approval banner
 - 좁은 창 머리에서 에이전트 이름이 밀려 잘리던 문제와 충돌 카드의 창 버튼 이름을 고쳤습니다 / Pane headers keep the agent name visible when space is tight; conflict cards name panes by agent
 - 화면 언어와 서버 설정 언어를 맞춰, 한국어 화면에서 서버 알림(파일 충돌 등)이 영어로 나오지 않습니다 / The UI language is synced to the server, so server notices such as conflict toasts follow it
+- 데스크톱 앱을 다시 연결했을 때 변화가 없는 세션에서 창 제목 줄(버튼 포함)이 사라지던 문제를 고쳤습니다 / Pane title rows (and their buttons) no longer disappear when the desktop app reconnects to an idle session
 - 계정 프로필로 시작한 창의 훅 상태를 1분마다 다시 확인합니다(이전에는 시작 시점 값에 머묾) / Hook status of panes started with an account profile is refreshed every minute instead of staying at its start-time value
 - 가이드의 작업별 안내에 계정 프로필, 작업 넘기기, 충돌 확인을 더했습니다 / The guide's how-to list covers account profiles, handoff and conflicts
 - README와 사용 가이드를 1.5.0 화면으로 바꾸고, 실행 파일에 OS 코드 서명이 없다는 점과 확인 방법(minisign, 빌드 출처 증명), macOS Gatekeeper 안내를 더했습니다 / README and user guide show the 1.5.0 screens, state that executables are not OS code-signed, explain verification (minisign, build provenance) and add macOS Gatekeeper steps

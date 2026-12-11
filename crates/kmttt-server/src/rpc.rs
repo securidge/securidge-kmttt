@@ -260,9 +260,13 @@ pub async fn call(
                 "user",
                 json!({"client": conn.id, "cols": cols, "rows": rows}),
             );
-            let st = server.st.lock().map_err(|_| RpcError::internal("lock"))?;
+            let mut st = server.st.lock().map_err(|_| RpcError::internal("lock"))?;
             let red = |x: &str| server.redact(x);
             let snap = st.snapshot(&server.opts.session, &red);
+            // 새 클라이언트가 받은 스냅숏을 기준으로 삼는다. 그러지 않으면 곧이어 오는
+            // client.viewport가 레이아웃을 붙기 전 모양으로 되돌릴 때 "바뀐 것 없음"으로 보고
+            // 스냅숏을 보내지 않아, 다시 붙은 데스크톱 앱이 창 제목 줄을 잃는다.
+            st.last_snapshot_key = crate::state::State::snapshot_key(&snap);
             Ok(to_json(&snap))
         }
         "client.viewport" => {

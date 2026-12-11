@@ -63,13 +63,17 @@ Double-click **KMttt Desktop**. The server starts by itself and a four-step setu
 | Top | Menu | File · Workspace · Panes · AI agents · Security · View · Settings · Help. Every feature is here. |
 | Below it | Toolbar | [Launch agent] [Workspace] [Tab] [Split left/right] [Split top/bottom] (icons), and on the right [Command palette] [? Guide] [⚙ Settings] |
 | Top banner | Alerts | What needs you now: approval requests, agents waiting for input, low remaining usage, a lost connection. For an approval request it shows the seconds left before automatic denial and [Allow once] (Alt+Y) [Deny] (Alt+N) [Details]. |
-| 💡 line | Do this now | A one-line hint for the current situation (for example "This workspace has no AI agent"). ✕ hides it. |
+| 💡 line | Suggested next step | When there is no alert, a one-line hint for the current situation with a button to act on it (for example "This workspace has no AI agent" → [Launch agent]). ✕ hides it. |
 | Top left | Workspaces | Your projects. Click to switch; right-click to rename or close. |
 | Bottom left | AI usage | How much Claude and Codex usage is left and **when it resets**, with [Show current token usage] below ([section 7](#7-ai-usage-what-is-left-and-when-it-resets)). Collapse the sidebar with « or Ctrl+B. |
 | Center | View tabs | Terminal · Control center · Approvals · Audit log |
 | Above the panes | Tabs and pane info | The workspace's tabs, the selected pane's program and isolation level, pane buttons (split, enlarge, close) |
 | Top of each pane | Pane title row | Name, kind and state of the pane, its protection status (**Protection: full, partial or none**; click for the reasons), account (👤), progress reported by the agent (▶), file conflicts (⚠ Conflict), and split, enlarge and close buttons. The server leaves one row for it so it never covers terminal text. |
 | Bottom | Status bar | Left: credit (Kwangmo Kim · non-commercial personal project). Middle: how many agents are working, waiting for you and idle (click to go there). Right: connection, isolation level, version |
+
+When there is no alert, the same row shows a **💡 Suggested next step** line.
+
+![💡 Suggested next step line: suggests Launch agent in a workspace without agents](images/desktop/tip.png)
 
 Press **[? Guide]** (F1) for getting started, how-tos, shortcuts, a glossary, and about/uninstall. If you know what you want to do but not where it is, press **[Command palette]** (Ctrl+Shift+P) and type "split", "approve", "usage", …
 
@@ -94,11 +98,17 @@ Press **[? Guide]** (F1) for getting started, how-tos, shortcuts, a glossary, an
 | See every agent | [Control center] tab | Ctrl+Shift+O |
 | Larger / smaller text | View menu | Ctrl+= / Ctrl+- |
 
+Right-click in a pane for copy and paste, splitting and resizing, launching an agent and closing the pane, all in one menu.
+
+![Right-click menu in a terminal pane: copy, paste, split, resize, launch agent, close pane](images/desktop/context-menu.png)
+
 On Windows, when a pane closes, its shell exits or you quit KMttt, all of that pane's descendant processes end too, including GUI apps first launched from it (such as VS Code or a browser opened for sign-in). Open apps you want to keep using outside KMttt, or start them before you open them from a pane.
 
 ## 5. Working with AI agents
 
-- **Start**: [Launch agent] and pick one. The program must be installed (Claude Code needs the `claude` command). "In a new pane to the right" splits the screen and starts it there.
+![Launch agent dialog: agent, name, account, where to start](images/desktop/launch.png)
+
+- **Start**: [Launch agent], choose the agent, name, account and where to start, then [Start]. The program must be installed (Claude Code needs the `claude` command). "In a new pane to the right" splits the screen and starts it there.
 - **Talk to it**: click its pane and type. From another view, use [✉ Send prompt].
   - If the agent is waiting on a question or menu, Send prompt refuses, because your text would become the answer (a menu choice). Go to its pane and answer it yourself.
 - **States**: shown in the sidebar, the pane info line and the Control center.
@@ -145,19 +155,30 @@ Accounts change only when you choose. KMttt never switches accounts by itself, f
 
 When an agent in one pane tries to run a command in, type into, or read **another pane**, KMttt asks a person first. This stops an agent that was tricked by a prompt injection from tampering with your other work.
 
-![Approval request](images/desktop/approval.png)
+When a request arrives, the **approval banner** at the top of the window shows it right away, with the time left before it is denied and the buttons to answer.
+
+![Approval banner: time left, Allow once Alt+Y, Allow for this session Alt+Shift+Y, Deny Alt+N, Details](images/desktop/approval-banner.png)
+
+[Details], or the **Approvals** tab (Ctrl+Shift+Y), shows a card per request. Below is a tool call that the action policy sent for approval, with its capabilities, matched rules and score.
+
+![Tool call approval card in the Approvals tab: capabilities, matched rules, score](images/desktop/approval.png)
 
 The card shows who asked (which pane in which workspace), what it wants to do (for example "Run a command in another pane", `pane.run`), the target pane, and the exact text (secrets masked). Press [Allow once] or [Deny], or answer straight from the approval banner (Alt+Y allow once, Alt+N deny). Unanswered requests are denied after the timeout (120 seconds by default, change it in Settings → Security policy); the banner and the card count down the seconds left. If KMttt is behind other windows, a Windows notification tells you, but you cannot approve from the notification: review the request in KMttt. Only a KMttt window that a person started can approve; a program started inside an agent's pane cannot.
 
 ### Allow for this session
 
-When agents talk to each other, the same request keeps coming back. Press [Allow for this session] (Alt+Shift+Y) and **the same agent asking the same pane for the same action** is no longer asked about.
+When agents talk to each other, the same request keeps coming back. Press [Allow for this session] (Alt+Shift+Y) and **the same agent asking the same pane for the same action** is no longer asked about. The button appears only on requests that can be allowed for a session (requests between agents from an identified pane, such as sending a prompt to, reading or creating a pane). For any other request the card says why it is not offered.
+
+![Request to send a prompt to another agent: Deny, Allow for this session, Allow once, and what the session approval covers](images/desktop/approval-session.png)
 
 - A different direction, target or action asks again.
 - Unidentified callers (`unknown`) are excluded from "Allow for this session".
 - Dangerous tool calls blocked by hooks cannot be allowed this way.
 - It ends automatically when a related pane closes or the program (server) quits.
 - Active session approvals are listed at the top of the Approvals tab; [Revoke] or [Revoke all] undoes them any time.
+
+![Session approvals listed at the top of the Approvals tab, with Revoke and Revoke all](images/desktop/approval-grants.png)
+
 - If the target agent runs commands without its own approvals (for example Codex in YOLO mode), a session approval effectively hands that pane over.
 
 ## 7. AI usage: what is left and when it resets
