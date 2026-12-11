@@ -67,6 +67,16 @@ pub fn state_of(text: Option<&str>, agent: &str) -> &'static str {
     "ok"
 }
 
+/// 계정 프로필 폴더의 훅 상태(Claude: settings.json, Codex: hooks.json).
+pub fn state_in_dir(agent: &str, dir: &std::path::Path) -> &'static str {
+    let f = if agent == "codex" {
+        dir.join("hooks.json")
+    } else {
+        dir.join("settings.json")
+    };
+    state_of(std::fs::read_to_string(f).ok().as_deref(), agent)
+}
+
 pub fn check() -> Vec<AgentHookStatus> {
     let read = |p: Option<PathBuf>| p.and_then(|p| std::fs::read_to_string(p).ok());
     vec![

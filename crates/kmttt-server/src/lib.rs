@@ -4,6 +4,7 @@
 //! 모든 호출은 API 게이트웨이(호출자 식별 → 정책)를 거치고, 모든 이벤트는 필터 체인
 //! (마스킹 → 기록)을 거친 뒤에만 구독자·플러그인으로 나간다.
 
+mod accounts;
 mod authz;
 mod export;
 mod filters;
@@ -17,6 +18,7 @@ pub mod plugins;
 mod radar;
 mod rpc;
 pub mod state;
+mod tasks;
 mod ticker;
 mod worktree;
 

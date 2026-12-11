@@ -16,7 +16,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("state.done", "done", "완료"),
     ("state.idle", "idle", "대기"),
     ("state.unknown", "unknown", "알 수 없음"),
-    ("control.title", "Control Center", "통합 관제"),
+    ("control.title", "Control Center", "관제"),
     ("control.agents", "Agents", "에이전트"),
     ("control.approvals", "Approvals", "승인 대기"),
     ("control.events", "Security events", "보안 이벤트"),

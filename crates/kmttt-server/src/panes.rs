@@ -199,6 +199,7 @@ impl Server {
             project: project.as_ref().map(|x| x.1.clone()),
             learn_session: format!("{id}@{}", crate::now_ms_pub()),
             proj_applied: None,
+            account: None,
             usage: (0.0, 0, 0),
             hook_at: None,
             fg: None,

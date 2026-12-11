@@ -868,6 +868,32 @@ pub async fn call(
                     .map_err(|_| RpcError::internal("posture"))?;
             Ok(to_json(&r))
         }
+        "tasks.board" => {
+            let s2 = server.clone();
+            tokio::task::spawn_blocking(move || s2.task_board())
+                .await
+                .map_err(|_| RpcError::internal("tasks"))
+        }
+        "account.list" => Ok(server.accounts_list()),
+        "account.add" | "account.remove" | "account.pane" => {
+            // 계정은 사람만 바꾼다. 자동 전환은 없다.
+            if conn.caller != Caller::User {
+                return Err(RpcError::new(
+                    kmttt_proto::codes::POLICY_DENIED,
+                    "accounts can only be changed by the user",
+                ));
+            }
+            let agent = s(p, "agent").unwrap_or_else(|| "claude".into());
+            match method {
+                "account.add" => server
+                    .account_add(&need(p, "name")?, &agent)
+                    .map_err(RpcError::invalid_params),
+                "account.remove" => server
+                    .account_remove(&need(p, "name")?, &agent)
+                    .map_err(RpcError::invalid_params),
+                _ => account_pane(server, p).await,
+            }
+        }
         "control.snapshot" => Ok(to_json(&server.control_snapshot())),
         "audit.status" => {
             if b(p, "verify", false) {
@@ -1039,16 +1065,91 @@ async fn agent_start(server: &Arc<Server>, pane: &str, p: &Value) -> Result<Valu
                 .join(" ");
         }
     }
+    // 계정 프로필: 그 프로필의 설정 폴더로 시작한다(사람이 고른 경우만).
+    let account = s(p, "account").unwrap_or_default();
+    let line = server
+        .account_launch(&kind, &account, &line)
+        .map_err(RpcError::invalid_params)?;
+    let account_state = (!account.is_empty()).then(|| {
+        let a = crate::accounts::Account {
+            name: account.clone(),
+            agent: kind.clone(),
+        };
+        let st = crate::accounts::dir_of(&a)
+            .map(|d| crate::hookwatch::state_in_dir(&kind, &d))
+            .unwrap_or("absent");
+        (account.clone(), st.to_string())
+    });
     server
         .write_pane(pane, format!("{line}\r").as_bytes())
         .map_err(err)?;
     if let Ok(mut st) = server.st.lock() {
         if let Some(pn) = st.panes.get_mut(pane) {
             pn.alias = Some(name.clone());
+            pn.account = account_state;
         }
     }
     server.push_snapshot(true);
     Ok(json!({"pane": pane, "name": name, "kind": kind, "command": line}))
+}
+
+/// 창의 에이전트에 로그인·로그아웃을 요청한다. Claude는 실행 중인 세션에 `/login`·`/logout`을 보내고,
+/// Codex는 셸 프롬프트에서 `codex login`·`codex logout`을 그 계정 폴더로 실행한다.
+async fn account_pane(server: &Arc<Server>, p: &Value) -> Result<Value, RpcError> {
+    let pane = need(p, "pane")?;
+    let op = need(p, "op")?;
+    if op != "login" && op != "logout" {
+        return Err(RpcError::invalid_params("op must be login or logout"));
+    }
+    let (kind, account, idle) = {
+        let st = server.st.lock().map_err(|_| RpcError::internal("lock"))?;
+        let x = st
+            .panes
+            .get(&pane)
+            .ok_or_else(|| RpcError::not_found("no pane"))?;
+        let idle = match (&x.fg, x.pid) {
+            (Some((fg, _, _)), Some(root)) => *fg == root,
+            _ => true,
+        };
+        (
+            x.agent.as_ref().map(|a| a.kind.clone()),
+            x.account.as_ref().map(|a| a.0.clone()),
+            idle,
+        )
+    };
+    let agent = kind
+        .clone()
+        .or_else(|| s(p, "agent"))
+        .unwrap_or_else(|| "claude".into());
+    let account = s(p, "account").or(account).unwrap_or_default();
+    let line = match (agent.as_str(), kind.is_some()) {
+        ("claude", true) => format!("/{op}"),
+        ("codex", false) if idle => server
+            .account_launch("codex", &account, &format!("codex {op}"))
+            .map_err(RpcError::invalid_params)?,
+        ("codex", true) => {
+            return Err(RpcError::invalid_params(
+                "exit Codex first; login and logout run from the shell prompt",
+            ))
+        }
+        ("claude", false) if idle && op == "login" => server
+            .account_launch("claude", &account, "claude")
+            .map_err(RpcError::invalid_params)?,
+        _ => {
+            return Err(RpcError::invalid_params(
+                "start the agent in this pane first, or open an idle shell",
+            ))
+        }
+    };
+    server
+        .write_pane(&pane, format!("{line}\r").as_bytes())
+        .map_err(err)?;
+    server.emit(
+        "account.pane",
+        "user",
+        json!({"pane": pane, "agent": agent, "account": account, "op": op}),
+    );
+    Ok(json!({"pane": pane, "sent": line}))
 }
 
 fn shell_quote(a: &str) -> String {

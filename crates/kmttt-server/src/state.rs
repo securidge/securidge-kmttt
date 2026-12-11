@@ -79,6 +79,8 @@ pub struct Pane {
     pub learn_session: String,
     /// 프로젝트 프로필을 적용한 에이전트 종류와 판
     pub proj_applied: Option<(String, u32)>,
+    /// 이 창에서 시작한 에이전트의 계정 프로필(이름, 그 폴더의 훅 상태). 기본 계정이면 None.
+    pub account: Option<(String, String)>,
 }
 
 /// 보호 수준 계산에 필요한 설정 요약.
@@ -95,10 +97,14 @@ pub struct ProtCtx {
 pub fn protection_of(p: &Pane, hooks: &[AgentHookStatus], ctx: &ProtCtx) -> Option<Protection> {
     let a = p.agent.as_ref()?;
     let mut checks = Vec::new();
-    let hook_state = hooks
-        .iter()
-        .find(|h| h.agent == a.kind)
-        .map(|h| h.state.as_str());
+    // 계정 프로필 창은 그 프로필 폴더의 훅 등록을 본다(기본 폴더의 훅은 적용되지 않는다).
+    let hook_state = match &p.account {
+        Some((_, st)) => Some(st.as_str()),
+        None => hooks
+            .iter()
+            .find(|h| h.agent == a.kind)
+            .map(|h| h.state.as_str()),
+    };
     let hookable = matches!(a.kind.as_str(), "claude" | "codex");
     let (hook_ok, note) = if !hookable {
         (false, "observe_only")
@@ -436,6 +442,7 @@ impl State {
             flow_states: p.marks.names(),
             egress_locked: p.egress_locked,
             project_profile: p.proj_applied.as_ref().map(|x| x.1),
+            account: p.account.as_ref().map(|a| a.0.clone()),
             program_status: p.screen.program_status().map(|(s, _)| {
                 let mut v = serde_json::to_value(s).unwrap_or_default();
                 for k in ["title", "msg"] {

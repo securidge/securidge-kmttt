@@ -140,6 +140,9 @@ pub struct PaneInfo {
     /// 이 창의 프로젝트를 학습 중
     #[serde(default)]
     pub learning: bool,
+    /// 이 창 에이전트의 계정 프로필 이름(기본 계정이면 None)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// 프로그램이 OSC 7501로 알린 상태(state, id, kind, progress, app, title, msg)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program_status: Option<serde_json::Value>,
