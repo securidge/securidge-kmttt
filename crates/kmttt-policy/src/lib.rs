@@ -3,7 +3,9 @@
 //! 판정 입력: 호출자(사람 / pane 안 에이전트 / 플러그인), 동작 이름, 대상 pane.
 //! 판정 결과: allow / deny / ask(사람 승인 필요).
 
+pub mod action;
 pub mod injection;
+pub mod normalize;
 pub mod rate;
 pub mod tools;
 

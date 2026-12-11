@@ -1,0 +1,90 @@
+# PowerShell 정규화(W3, W4)에 쓰는 표.
+#
+# 별칭: Microsoft 문서 "about_Aliases"와 Get-Alias 기본 목록(Windows PowerShell 5.1, PowerShell 7.x).
+# 5.1에서 curl·wget은 Invoke-WebRequest의 별칭이고 7에서는 외부 프로그램(curl.exe 등)이다.
+# 어느 쪽인지 명령만으로는 알 수 없으므로 별칭으로 풀지 않고 이름 그대로 둔다. 행위 분류는
+# curl·wget과 Invoke-WebRequest를 모두 외부 송신으로 보고, 전송 옵션도 두 형식을 함께 본다.
+# sc는 5.1에서 Set-Content의 별칭이고 7에서는 sc.exe(서비스 제어)다. 둘 다 쓰기·변경으로 본다.
+# 사용자가 정의한 별칭과 함수는 알 수 없다.
+
+[alias]
+ac = "add-content"
+cat = "get-content"
+gc = "get-content"
+type = "get-content"
+cd = "set-location"
+chdir = "set-location"
+sl = "set-location"
+clc = "clear-content"
+copy = "copy-item"
+cp = "copy-item"
+cpi = "copy-item"
+del = "remove-item"
+erase = "remove-item"
+rd = "remove-item"
+ri = "remove-item"
+rm = "remove-item"
+rmdir = "remove-item"
+dir = "get-childitem"
+gci = "get-childitem"
+ls = "get-childitem"
+echo = "write-output"
+write = "write-output"
+iex = "invoke-expression"
+iwr = "invoke-webrequest"
+irm = "invoke-restmethod"
+kill = "stop-process"
+spps = "stop-process"
+mi = "move-item"
+move = "move-item"
+mv = "move-item"
+ni = "new-item"
+ren = "rename-item"
+rni = "rename-item"
+sc = "set-content"
+saps = "start-process"
+start = "start-process"
+sp = "set-itemproperty"
+gp = "get-itemproperty"
+rp = "remove-itemproperty"
+si = "set-item"
+ii = "invoke-item"
+icm = "invoke-command"
+ipmo = "import-module"
+"%" = "foreach-object"
+foreach = "foreach-object"
+"?" = "where-object"
+where = "where-object"
+tee = "tee-object"
+sajb = "start-job"
+select = "select-object"
+sls = "select-string"
+set = "set-variable"
+sv = "set-variable"
+gcm = "get-command"
+iwmi = "invoke-wmimethod"
+icim = "invoke-cimmethod"
+
+# 매개변수 약어 표(W4): 명령마다 정식 매개변수 이름. 약어는 접두사가 하나로 정해질 때만 푼다.
+[params]
+remove-item = ["path", "literalpath", "recurse", "force", "include", "exclude", "filter", "confirm", "whatif", "credential", "stream"]
+copy-item = ["path", "literalpath", "destination", "recurse", "force", "container", "include", "exclude", "filter", "passthru", "tosession", "fromsession"]
+move-item = ["path", "literalpath", "destination", "force", "include", "exclude", "filter", "passthru"]
+set-content = ["path", "literalpath", "value", "force", "encoding", "nonewline", "passthru", "stream"]
+add-content = ["path", "literalpath", "value", "force", "encoding", "nonewline", "passthru", "stream"]
+clear-content = ["path", "literalpath", "force", "filter", "include", "exclude"]
+out-file = ["filepath", "literalpath", "append", "force", "encoding", "inputobject", "noclobber", "nonewline", "width"]
+tee-object = ["filepath", "literalpath", "append", "variable", "inputobject", "encoding"]
+new-item = ["path", "name", "itemtype", "value", "force", "credential"]
+rename-item = ["path", "literalpath", "newname", "force", "passthru"]
+get-content = ["path", "literalpath", "raw", "totalcount", "tail", "encoding", "readcount", "stream", "delimiter", "wait"]
+invoke-webrequest = ["uri", "method", "body", "infile", "outfile", "headers", "usebasicparsing", "credential", "form", "contenttype", "useragent", "proxy", "skipcertificatecheck"]
+invoke-restmethod = ["uri", "method", "body", "infile", "outfile", "headers", "usebasicparsing", "credential", "form", "contenttype", "useragent", "proxy", "skipcertificatecheck"]
+start-process = ["filepath", "argumentlist", "verb", "wait", "nonewwindow", "windowstyle", "workingdirectory", "credential", "passthru", "redirectstandardoutput", "redirectstandardinput", "redirectstandarderror", "loaduserprofile"]
+set-itemproperty = ["path", "literalpath", "name", "value", "type", "force", "passthru"]
+new-itemproperty = ["path", "literalpath", "name", "value", "propertytype", "force"]
+register-scheduledtask = ["taskname", "taskpath", "action", "trigger", "user", "password", "xml", "inputobject", "settings", "principal", "runlevel", "force"]
+format-volume = ["driveletter", "filesystem", "newfilesystemlabel", "force", "full", "partition", "path", "objectid"]
+clear-disk = ["number", "removedata", "removeoem", "confirm", "friendlyname", "uniqueid", "path"]
+invoke-command = ["scriptblock", "computername", "filepath", "argumentlist", "session", "credential", "asjob"]
+invoke-expression = ["command"]
