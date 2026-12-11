@@ -170,6 +170,7 @@ pub fn check_posture(
 
 pub async fn run(server: Arc<Server>) {
     let mut tick: u64 = 0;
+    let mut webhook_dropped_seen: u64 = 0;
     let mut iv = tokio::time::interval(Duration::from_millis(500));
     loop {
         iv.tick().await;
@@ -182,6 +183,23 @@ pub async fn run(server: Arc<Server>) {
         // 1분마다(시작 직후 한 번 포함) 에이전트 훅 등록 점검.
         if tick == 2 || tick.is_multiple_of(120) {
             check_hooks(&server);
+        }
+        // 웹훅이 밀려 버린 기록이 있으면 5분마다 한 번 알린다.
+        if tick.is_multiple_of(600) {
+            let d = crate::export::dropped();
+            if d > webhook_dropped_seen {
+                server.security_event(
+                    Severity::Notice,
+                    "export.webhook_dropped",
+                    "kmttt",
+                    "",
+                    &format!(
+                        "{} records were not sent to the webhook (queue full)",
+                        d - webhook_dropped_seen
+                    ),
+                );
+                webhook_dropped_seen = d;
+            }
         }
         // 5분마다(시작 직후 한 번 포함) 에이전트 설정 점검. 파일을 읽으므로 따로 돌린다.
         if tick == 4 || tick.is_multiple_of(600) {

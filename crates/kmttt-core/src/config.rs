@@ -112,6 +112,10 @@ pub struct LedgerConfig {
     pub mirror_file: String,
     /// "host:port"로 RFC 5424 syslog(UDP) 전송
     pub syslog_udp: String,
+    /// 판정 기록을 OCSF(Detection Finding) JSON Lines로 덧붙일 파일. 비면 끔.
+    pub ocsf_file: String,
+    /// 판정 기록을 보낼 웹훅(https만). 비면 끔. 명령 원문은 보내지 않는다.
+    pub webhook_url: String,
 }
 
 impl Default for LedgerConfig {
@@ -123,6 +127,8 @@ impl Default for LedgerConfig {
             checkpoint_records: 1000,
             mirror_file: String::new(),
             syslog_udp: String::new(),
+            ocsf_file: String::new(),
+            webhook_url: String::new(),
         }
     }
 }

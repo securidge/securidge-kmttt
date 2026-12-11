@@ -139,6 +139,15 @@ check "the configuration check runs and reports tracked items" 'wait_for 10 "$K 
 check "an agent pane cannot accept the configuration baseline" 'wait_for 5 "grep -qi \"only be accepted by the user\\|denied by policy\" $T/agentposture.txt"'
 check "the user can accept the configuration baseline" '"$K" policy posture --accept --json | grep -q "\"changes\": \[\]"'
 
+echo "== decision log export (OCSF)"
+mkdir -p "$KMTTT_CONFIG_DIR"
+printf '[ledger]\nocsf_file = "%s"\nwebhook_url = "http://insecure.example/in"\n' "$T/ocsf.jsonl" >> "$KMTTT_CONFIG_DIR/config.toml"
+"$K" server reload-config >/dev/null 2>&1
+echo '{"tool_name":"Bash","tool_input":{"command":"rm -rf / # E2E-OCSF-TEXT"}}' | KMTTT_PANE=$A "$K" hook claude PreToolUse >/dev/null 2>&1
+check "verdicts are exported as OCSF Detection Findings" 'wait_for 5 "grep -q \"\\\"class_uid\\\":2004\" $T/ocsf.jsonl"'
+check "exported records carry no command text" '! grep -q "E2E-OCSF-TEXT" "$T/ocsf.jsonl"'
+check "a non-https webhook is rejected" '"$K" audit log --kind export.webhook_rejected 2>/dev/null | grep -q webhook || grep -q "export.webhook_rejected" "$T/ocsf.jsonl"'
+
 echo "== F4 restricted sandbox (Landlock)"
 mkdir -p "$T/proj"
 # /tmp는 restricted에서도 쓰기 허용(설계)이므로 바깥 경로는 저장소 안에 둔다.

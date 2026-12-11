@@ -5,6 +5,7 @@
 //! (마스킹 → 기록)을 거친 뒤에만 구독자·플러그인으로 나간다.
 
 mod authz;
+mod export;
 mod filters;
 mod hookwatch;
 mod learn;
@@ -250,6 +251,7 @@ impl Server {
         let Some(ev) = self.chain.process(CoreEvent::new(kind, source, data)) else {
             return;
         };
+        export::export(&ev);
         let msg = EventMsg {
             kind: ev.kind.clone(),
             ts_ms: ev.ts_ms,
@@ -449,6 +451,22 @@ impl Server {
         }
     }
 
+    /// 판정 기록 내보내기(OCSF 파일·웹훅) 설정을 맞춘다. 잘못된 웹훅 주소는 끄고 알린다.
+    pub fn apply_export(self: &Arc<Self>) {
+        let (f, u) = self
+            .cfg
+            .read()
+            .map(|c| (c.ledger.ocsf_file.clone(), c.ledger.webhook_url.clone()))
+            .unwrap_or_default();
+        let warn = export::configure(export::ExportConfig {
+            ocsf_file: (!f.trim().is_empty()).then(|| PathBuf::from(f.trim())),
+            webhook_url: (!u.trim().is_empty()).then(|| u.trim().to_string()),
+        });
+        if let Some(w) = warn {
+            self.security_event(Severity::Notice, "export.webhook_rejected", "user", "", &w);
+        }
+    }
+
     /// 보호 수준 계산용 설정 요약을 다시 만든다.
     pub fn refresh_prot_ctx(&self) {
         let (action_enforce, builtin_rules, egress_enforce, container_network_none) = self
@@ -635,6 +653,7 @@ impl Server {
             plugins::load_all(&paths::plugins_dir());
         self.report_pack_errors();
         self.refresh_prot_ctx();
+        self.apply_export();
         let hash = kmttt_redact::fingerprint(&policy_text);
         self.emit(
             "config.reload",
@@ -801,6 +820,7 @@ pub async fn run(opts: ServerOptions) -> Result<()> {
     }
 
     server.load_learning();
+    server.apply_export();
     persist::restore(&server);
     let policy_hash = kmttt_redact::fingerprint(&policy_text);
     server.emit(
