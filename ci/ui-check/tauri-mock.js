@@ -166,7 +166,7 @@
   window.__TAURI__ = {
     core: {
       invoke(cmd, args) {
-        U.calls.push(cmd === "rpc" ? "rpc:" + args.method : cmd);
+        U.calls.push(cmd === "rpc" ? "rpc:" + args.method + " " + JSON.stringify(args.params || {}) : cmd);
         try {
           const f = CMD[cmd];
           return Promise.resolve(f ? f(args || {}) : null);

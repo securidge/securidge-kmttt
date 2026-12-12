@@ -115,7 +115,9 @@ module.exports = function uiChecks(opt) {
       if (w < 160) add("band-width", bt, `approval request text is ${w.toFixed(0)}px wide (< 160px)`, { value: w });
     }
     const band = document.querySelector("#alerts .band");
-    if (band && Math.abs(band.getBoundingClientRect().height - 34) > 0.5) add("band-height", band, `band height ${band.getBoundingClientRect().height}px (must stay 34px)`);
+    // 34px 고정(UI 배율을 바꾸면 그 배율만큼). 줄 수가 바뀌면 Windows ConPTY가 화면을 지운다.
+    const want = 34 * (opt.uiScale || 1);
+    if (band && Math.abs(band.getBoundingClientRect().height - want) > 0.5) add("band-height", band, `band height ${band.getBoundingClientRect().height}px (must stay ${want}px)`);
   }
   // D4: 승인·입력 대기 칩은 상태 줄에 항상 보인다.
   if (opt.expect.waitChip) {

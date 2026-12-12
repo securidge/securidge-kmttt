@@ -10,6 +10,10 @@
 - 가이드의 작업별 안내에 계정 프로필, 작업 넘기기, 충돌 확인을 더했습니다 / The guide's how-to list covers account profiles, handoff and conflicts
 - README와 사용 가이드를 1.5.0 화면으로 바꾸고, 실행 파일에 OS 코드 서명이 없다는 점과 확인 방법(minisign, 빌드 출처 증명), macOS Gatekeeper 안내를 더했습니다 / README and user guide show the 1.5.0 screens, state that executables are not OS code-signed, explain verification (minisign, build provenance) and add macOS Gatekeeper steps
 - 좁은 창에서 승인 알림 막대의 요청 내용, 창 머리의 닫기·최대화 버튼, 상태 줄의 승인·입력 대기 칩이 잘리던 문제를 고쳤습니다. 공간이 모자라면 단축키 표시와 버튼 라벨이 짧아지고, 창 머리 표시는 우선순위대로 아이콘으로 접히거나 새 ⋯ 메뉴로 옮겨집니다 / In narrow windows the approval banner's request text, the pane header's close and zoom buttons and the status bar's waiting chip are no longer cut off: shortcut hints and button labels shorten, and pane header indicators fold to icons or move into a new ⋯ menu by priority
+- 화면 글자 크기(UI 배율) 90~150%를 [보기] 메뉴와 [설정] > 일반에 더했습니다. 터미널 글꼴 크기와 따로 정합니다 / Added an interface text size (UI scale, 90-150%) to the View menu and Settings > General, separate from the terminal font size
+- 명령 팔레트에서 창(에이전트 이름·종류·워크스페이스)과 워크스페이스를 찾아 바로 이동합니다 / The command palette also finds panes (by agent name, kind or workspace) and workspaces and jumps to them
+- 다음 대기 에이전트로 이동(Ctrl+Shift+J): 입력이나 승인을 기다리는 창을 차례로 돕니다. 상태 줄의 대기 칩도 같은 순서로 이동하고, 승인을 요청한 창도 대기로 셉니다 / Go to the next waiting agent (Ctrl+Shift+J) cycles through panes waiting for input or approval; the status bar waiting chip uses the same order and counts panes with a pending approval request
+- 입력칸 테두리·창 외곽선·창 구분선을 배경과 3:1 이상으로, 입력 안내 글자와 작은 글자를 4.5:1·12px 이상으로, 작은 버튼의 클릭 영역을 24px 이상으로 맞췄습니다(창 머리는 높이가 터미널 한 줄이라 폭만) / Input borders, pane outlines and dividers reach 3:1 against the background, placeholders and small text reach 4.5:1 and 12px, and small buttons get a 24px target (pane header buttons in width only, as the header is one terminal row tall)
 
 ## 1.5.0 — 2026-12-11
 

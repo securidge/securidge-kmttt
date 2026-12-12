@@ -3,6 +3,7 @@
 //   node ci/ui-check/run.js                     검사(실패가 있으면 종료 코드 1)
 //   node ci/ui-check/run.js --quick             900×560·1360×860, 한국어·영어, 어두운 테마만
 //   node ci/ui-check/run.js --shots <폴더>      대표 화면 스크린숏(deviceScaleFactor 2)만 찍는다
+//   node ci/ui-check/run.js --docs              README·사용 가이드 그림(docs/images/desktop, 1440×880) 다시 찍기
 //   UICHECK_CHANNEL=msedge                      설치된 Edge로 실행(Windows에서 브라우저를 따로 받지 않을 때)
 "use strict";
 const fs = require("fs");
@@ -175,6 +176,78 @@ async function shots(browser, dir) {
   console.log("screenshots:", list.length, "→", dir);
 }
 
+// 편의 기능 동작 확인(C1 UI 배율, C2 팔레트 이동, C3 다음 대기 에이전트, C4 창 머리 ⋯ 메뉴). 실패 메시지 목록을 돌려준다.
+async function featureChecks(browser) {
+  const bad = [];
+  const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 } });
+  await ctx.addInitScript({ content: initScript(null, false) });
+  const page = await ctx.newPage();
+  const calls = () => page.evaluate(() => window.__UICHECK.calls.splice(0));
+  const sc = SCENARIOS.find((x) => x.id === "main");
+  await openScenario(page, sc, { lang: "en", theme: "dark", scale: 1 });
+  // C2: 팔레트에서 창 이름으로 찾아 Enter → 그 창으로
+  await calls();
+  await page.keyboard.press("Control+Shift+KeyP");
+  await page.waitForFunction(() => document.activeElement && document.activeElement.closest(".modal") && document.activeElement.tagName === "INPUT");
+  await page.keyboard.type("codex-docs");
+  const first = await page.locator(".pal-item").first().innerText();
+  if (!/Pane/.test(first) || !/codex-docs/.test(first)) bad.push("C2: first palette result for 'codex-docs' is not the pane: " + first.replace(/s+/g, " "));
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  if (!(await calls()).some((c) => c.startsWith("rpc:pane.focus") && c.includes("w1:p4"))) bad.push("C2: choosing the pane in the palette did not focus it");
+  // C3: Ctrl+Shift+J → 대기 창(입력 대기 cc-frontend w1:p1, 승인 요청 창도 w1:p1)
+  await page.keyboard.press("Control+Shift+KeyJ");
+  await page.waitForTimeout(300);
+  if (!(await calls()).some((c) => c.startsWith("rpc:pane.focus") && c.includes("w1:p1"))) bad.push("C3: Ctrl+Shift+J did not go to the waiting pane");
+  await page.locator("#statusbar .sbchip.warn").click();
+  await page.waitForTimeout(300);
+  if (!(await calls()).some((c) => c.startsWith("rpc:pane.focus"))) bad.push("C3: the waiting chip did not cycle to a waiting pane");
+  // C1: 보기 메뉴 → 150% → --ui-scale, 서버에 새 터미널 크기
+  await page.locator("#menubar .menubtn").nth(5).click();
+  await page.locator(".dropdown .item", { hasText: "150%" }).click();
+  await page.waitForTimeout(500);
+  const scale = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--ui-scale").trim());
+  if (scale !== "1.5") bad.push("C1: --ui-scale is " + scale + " after choosing 150%");
+  if (!(await calls()).some((c) => c.startsWith("rpc:client.viewport"))) bad.push("C1: changing the UI scale did not send a new viewport to the server");
+  // C4: 좁은 창 머리의 ⋯ 메뉴에 접힌 표시가 있다
+  await openScenario(page, SCENARIOS.find((x) => x.id === "pane-head-300"), { lang: "en", theme: "dark", scale: 1 });
+  await page.locator('.pane[data-pane="w1:p1"] .ph-more').click();
+  const menu = await page.locator(".ctxmenu").innerText().catch(() => "");
+  if (!/Protection|Session flow/.test(menu)) bad.push("C4: the ⋯ menu does not list folded indicators: " + menu.slice(0, 80));
+  await ctx.close();
+  return bad;
+}
+
+// 문서 그림: 1440×880, deviceScaleFactor 1, 한국어·어두운 테마(기존 그림과 같은 규격). 사용량·토큰 숫자는 가짜(overlay.json).
+async function docShots(browser) {
+  const dir = path.join(ROOT, "docs/images/desktop");
+  const list = [
+    { file: "main.png", sc: "main" },
+    { file: "approval-banner.png", sc: "main", clip: "#alerts .band" },
+    { file: "overview.png", sc: "view-control" },
+    { file: "tokens.png", sc: "tokens" },
+    { file: "pane-menu.png", sc: "pane-head-420", act: async (page) => page.locator('.pane[data-pane="w1:p1"] .ph-more').click() },
+    { file: "palette.png", sc: "palette", act: async (page) => page.keyboard.type("codex") },
+  ];
+  for (const s of list) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 880 } });
+    await ctx.addInitScript({ content: initScript(null, false) });
+    const page = await ctx.newPage();
+    await openScenario(page, SCENARIOS.find((x) => x.id === s.sc), { lang: "ko", theme: "dark", scale: 1 });
+    if (s.act) {
+      await s.act(page);
+      await page.waitForTimeout(300);
+    }
+    const out = path.join(dir, s.file);
+    if (s.clip) {
+      const r = await page.locator(s.clip).boundingBox();
+      await page.screenshot({ path: out, clip: { x: 0, y: Math.floor(r.y - 4), width: 1440, height: Math.ceil(r.height + 7) } });
+    } else await page.screenshot({ path: out });
+    await ctx.close();
+  }
+  console.log("doc images:", list.map((x) => x.file).join(", "));
+}
+
 // 결함별 측정값(보고서의 수정 전/후 표). 어두운 테마, deviceScaleFactor 1.
 async function measure(browser) {
   const rows = [];
@@ -232,8 +305,11 @@ async function measure(browser) {
   try {
     if (SHOTS) return await shots(browser, SHOTS);
     if (args.includes("--measure")) return await measure(browser);
+    if (args.includes("--docs")) return await docShots(browser);
     const t0 = Date.now();
     const results = await runChecks(browser);
+    const featureBad = await featureChecks(browser);
+    for (const m of featureBad) console.log("FAIL  feature " + m);
     // 같은 위반(검사·영역·요소·메시지 모양)은 묶어서 보여 준다.
     const groups = new Map();
     for (const { c, sc, v } of results) {
@@ -259,7 +335,8 @@ async function measure(browser) {
     const stale = KNOWN.filter((k) => !seen.has(k));
     for (const k of stale) console.log(`STALE known failure no longer happens, remove it from known-failures.json: ${k}`);
     console.log(`\n${results.length} pages in ${((Date.now() - t0) / 1000).toFixed(0)}s · failures ${fail} · known failures ${expected} (${KNOWN.length} listed) · contrast checks ${CONF.contrast ? "on" : "off"} · UI scale ${SCALES.map((x) => x * 100 + "%").join("/")}`);
-    process.exitCode = fail || stale.length ? 1 : 0;
+    console.log(`feature checks: ${featureBad.length ? featureBad.length + " failed" : "ok"}`);
+    process.exitCode = fail || stale.length || featureBad.length ? 1 : 0;
   } finally {
     await browser.close();
   }

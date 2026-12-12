@@ -10,6 +10,7 @@ cd ci/ui-check && npm ci && npx playwright install chromium   # Windows에서 Ed
 node ci/ui-check/run.js            # 전체 검사(실패가 있으면 종료 코드 1)
 node ci/ui-check/run.js --quick    # 900×560·1360×860, 어두운 테마만
 node ci/ui-check/run.js --measure  # 결함별 측정값 표
+node ci/ui-check/run.js --docs     # README·사용 가이드 그림(docs/images/desktop) 다시 찍기
 node ci/ui-check/run.js --shots ci/ui-check/screenshots   # 대표 화면(deviceScaleFactor 2)
 ```
 
@@ -41,3 +42,8 @@ node ci/ui-check/run.js --shots ci/ui-check/screenshots   # 대표 화면(device
 ## 한계
 
 브라우저(Chromium) 검사이므로 실제 앱의 웹뷰(Windows WebView2, macOS WKWebView, Linux WebKitGTK)와 글꼴이 다르면 결과가 다를 수 있다.
+
+## 편의 기능 동작 확인
+
+검사 뒤에 한 번, UI 배율(보기 메뉴 150% → `--ui-scale`과 서버에 보내는 터미널 크기), 명령 팔레트의 창 이동,
+Ctrl+Shift+J와 상태 줄 대기 칩의 대기 창 이동, 좁은 창 머리의 ⋯ 메뉴를 실제로 눌러 본다(`featureChecks`).

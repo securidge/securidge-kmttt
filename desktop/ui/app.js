@@ -207,6 +207,26 @@
     return t("ap.pane", { name: agentLabel(p), ws: ws ? ws.label : p.workspace }) + " (" + id + ")";
   }
 
+  // UI 글자 크기 배율(터미널 글꼴과 별개). CSS 변수 --ui-scale로 글자·간격을 키운다.
+  // 웹뷰 전체 확대(zoom)는 쓰지 않는다: xterm 칸 계산이 어긋나고 Ctrl+= (터미널 글꼴)와 겹친다.
+  const UI_SCALES = [0.9, 1, 1.1, 1.25, 1.5];
+  const uiScale = () => (UI_SCALES.includes(S.prefs.uiScale) ? S.prefs.uiScale : 1);
+  function applyUiScale() {
+    document.documentElement.style.setProperty("--ui-scale", String(uiScale()));
+  }
+  function setUiScale(v) {
+    if (!UI_SCALES.includes(v)) return;
+    S.prefs.uiScale = v;
+    savePrefs();
+    applyUiScale();
+    // 위·아래 줄 높이가 바뀌면 터미널 영역이 바뀐다: 기존 흐름대로 다시 재고 서버에 알린다.
+    requestAnimationFrame(() => {
+      if (sendViewport(true) && IS_WIN) redrawSoon();
+      renderAll();
+    });
+    showToast(t("ui_scale.done", { p: Math.round(v * 100) }), "ok");
+  }
+
   // ───────────── 동작 목록(메뉴·단축키·팔레트·안내가 함께 쓴다) ─────────────
   const ACTIONS = [
     { id: "new_workspace", menu: "file", keys: "Ctrl+Shift+N", run: () => dlgNewWorkspace(), kw: "workspace folder project 폴더 프로젝트" },
@@ -235,6 +255,7 @@
     { id: "start_agent", menu: "agent", keys: "Ctrl+Shift+A", run: () => dlgStartAgent(), needConn: true, kw: "claude codex gemini copilot 시작" },
     { id: "prompt_agent", menu: "agent", keys: "Ctrl+Shift+I", run: () => dlgPrompt(), needConn: true, kw: "prompt send 지시 보내기" },
     { id: "explain_agent", menu: "agent", run: () => explainAgent(), needConn: true },
+    { id: "next_waiting", menu: "agent", keys: "Ctrl+Shift+J", run: () => nextWaiting(), needConn: true, kw: "next waiting blocked approval input jump 다음 대기 입력 승인 이동" },
     { id: "usage_connect", menu: "agent", sep: true, run: () => dlgUsageConnect(), kw: "claude usage quota limit 사용량 한도 리셋" },
     { id: "approvals", menu: "security", keys: "Ctrl+Shift+Y", run: () => setView("approvals"), kw: "approve allow deny 승인 허용 거부" },
     { id: "control", menu: "security", keys: "Ctrl+Shift+O", run: () => setView("control"), kw: "overview 관제" },
@@ -247,6 +268,7 @@
     { id: "sidebar", menu: "view", keys: "Ctrl+B", run: () => toggleSidebar(), kw: "sidebar collapse 사이드바 접기" },
     { id: "font_bigger", menu: "view", keys: "Ctrl+=", run: () => setFont(+1), sep: true },
     { id: "font_smaller", menu: "view", keys: "Ctrl+-", run: () => setFont(-1) },
+    ...UI_SCALES.map((v, i) => ({ id: "ui_scale_" + Math.round(v * 100), menu: "view", sep: i === 0, run: () => setUiScale(v), kw: "ui scale zoom size text 화면 배율 글자 크기 확대 " + Math.round(v * 100) })),
     { id: "theme", menu: "view", run: () => setTheme(S.prefs.theme === "light" ? "dark" : "light") },
     { id: "language", menu: "view", run: () => setLang(S.lang === "ko" ? "en" : "ko") },
     { id: "settings", menu: "settings", keys: "Ctrl+,", run: () => dlgSettings("general"), kw: "options preferences 설정 옵션" },
@@ -383,7 +405,7 @@
             h(
               "button",
               { class: "item", type: "button", role: "menuitem", disabled: dis, onclick: () => runAction(a.id) },
-              h("span", { text: actLabel(a) }),
+              h("span", { text: actLabel(a) + (a.id === "ui_scale_" + Math.round(uiScale() * 100) ? "  ✓" : "") }),
               h("span", { class: "keys", text: a.keys ? keyLabel(a.keys) : "" }),
             ),
           );
@@ -1458,12 +1480,42 @@
     }
   }
 
-  // 상태 줄 가운데: 작업 중 · 기다림 · 쉬는 중 개수(누르면 그 상태인 첫 창으로).
+  // 사람을 기다리는 창: 입력 대기 에이전트 + 승인을 요청하고 기다리는 창. 화면(작업 공간·탭) 순서대로.
+  function waitingPanes() {
+    const ids = new Set(agents().filter((p) => p.agent.state === "blocked").map((p) => p.id));
+    for (const a of S.approvals || []) {
+      const id = callerPaneId(a.caller);
+      if (paneInfo(id)) ids.add(id);
+    }
+    const order = [];
+    for (const ws of snap().workspaces) for (const tb of ws.tabs) collectOrdered(tb.layout, order);
+    return order.filter((id) => ids.has(id)).map(paneInfo);
+  }
+  function collectOrdered(node, out) {
+    if (!node) return;
+    if (node.type === "leaf") out.push(node.pane);
+    else {
+      collectOrdered(node.a, out);
+      collectOrdered(node.b, out);
+    }
+  }
+  // 다음 대기 창으로: 지금 창 다음부터 차례로 돌고, 끝에서 처음으로 돌아간다.
+  async function nextWaiting() {
+    const list = waitingPanes();
+    if (!list.length) return showToast(t("next.none"), "info");
+    const cur = list.findIndex((p) => p.id === focusedPane());
+    const p = list[(cur + 1) % list.length];
+    await goPane(p.id);
+    if (list.length > 1) showToast(t("next.done", { name: agentLabel(p), i: list.indexOf(p) + 1, n: list.length }), "info");
+  }
+
+  // 상태 줄 가운데: 대기 · 작업 중 · 쉬는 중 개수. 대기 칩은 다음 대기 창으로(Ctrl+Shift+J), 나머지는 그 상태의 첫 창으로.
   function renderStatusCounts() {
     const bar = clear($("#usagebar"));
     if (!S.connected) return;
-    const groups = { working: [], blocked: [], idle: [] };
-    for (const p of agents()) groups[stGroup(p.agent.state)].push(p);
+    const groups = { working: [], blocked: waitingPanes(), idle: [] };
+    const waitIds = new Set(groups.blocked.map((p) => p.id));
+    for (const p of agents()) if (!waitIds.has(p.id)) groups[stGroup(p.agent.state)].push(p);
     // 대기 칩(승인·입력 대기)이 맨 앞이고, 좁으면 다른 칩이 먼저 짧아지거나 사라진다(fitStatus).
     for (const g of ["blocked", "working", "idle"]) {
       const n = groups[g].length;
@@ -1471,7 +1523,7 @@
       bar.append(
         h(
           "button",
-          { class: "sbchip sb-" + g + (g === "blocked" && n ? " warn" : ""), type: "button", title: full + " · " + t("sbar.go"), disabled: !n, onclick: () => n && goPane(groups[g][0].id) },
+          { class: "sbchip sb-" + g + (g === "blocked" && n ? " warn" : ""), type: "button", title: full + " · " + (g === "blocked" ? t("act.next_waiting") + " (" + keyLabel("Ctrl+Shift+J") + ")" : t("sbar.go")), disabled: !n, onclick: () => n && (g === "blocked" ? nextWaiting() : goPane(groups[g][0].id)) },
           h("span", { class: "sdot d-" + g, "aria-hidden": "true" }),
           h("span", { class: "sb-l", "data-full": full, "data-short": String(n), text: full }),
         ),
@@ -1734,6 +1786,8 @@
     ["account", null],
     ["baton", null],
     ["conflict", null],
+    ["next", "next_waiting"],
+    ["uiscale", null],
   ];
   function currentTip() {
     if (!S.connected) return null;
@@ -1760,7 +1814,7 @@
         "div",
         { class: "tip" + (tip.warn ? " warn" : "") },
         h("span", { class: "tip-k", text: "💡 " + t("guide.now") }),
-        h("span", { class: "tip-t", text: tip.text }),
+        h("span", { class: "tip-t", text: tip.text, title: tip.text }),
         act ? h("button", { class: "btn small primary", type: "button", onclick: () => runAction(act.id) }, actLabel(act)) : null,
         tip.fn ? h("button", { class: "btn small primary", type: "button", onclick: tip.fn }, tip.label) : null,
         h("button", { class: "linkbtn", type: "button", onclick: () => dlgGuide("tasks") }, t("guide.tab.tasks") + " →"),
@@ -2070,7 +2124,7 @@
         h(
           "div",
           { class: "tp-row", title: d && d.guess ? t("tok.guess") : "" },
-          h("span", { class: "tp-name" }, h("span", { class: "sw", style: { background: tokColor(p.agent.kind) } }), agentLabel(p), d && d.guess ? h("span", { class: "muted", text: " *" }) : null),
+          h("span", { class: "tp-name", title: agentLabel(p) + (d && d.guess ? " * · " + t("tok.guess") : "") }, h("span", { class: "sw", style: { background: tokColor(p.agent.kind) } }), agentLabel(p), d && d.guess ? h("span", { class: "muted", text: " *" }) : null),
           h("div", { class: "bar" }, h("i", { style: { width: Math.max(r ? 2 : 0, (r / maxRate) * 100) + "%", background: tokColor(p.agent.kind) } })),
           h("span", { class: "num" + (waiting ? " warn-text" : ""), text: waiting && !r ? t("tok.waiting") : d ? fmtTok(r) : "—" }),
           h("span", { class: "num muted", text: d ? fmtTok(d.total) : "—" }),
@@ -3343,34 +3397,54 @@
     return r;
   }
 
-  // 명령 팔레트: 모든 동작을 이름(한국어·영어)으로 찾는다.
+  // 명령 팔레트: 동작(한국어·영어 이름)과 창(에이전트 이름·종류·작업 공간), 작업 공간을 함께 찾는다.
+  // 창을 고르면 그 창으로(goPane), 작업 공간을 고르면 그 작업 공간으로 옮겨 간다.
+  function paletteEntries() {
+    const out = ACTIONS.map((a) => ({
+      kind: "action",
+      label: actLabel(a),
+      keys: a.keys ? keyLabel(a.keys) : "",
+      hay: I18N.ko["act." + a.id] + " " + I18N.en["act." + a.id] + " " + (a.kw || "") + " " + a.id,
+      run: () => runAction(a.id),
+    }));
+    if (!S.connected) return out;
+    for (const ws of snap().workspaces) {
+      out.push({ kind: "workspace", label: ws.label, keys: "", hay: ws.label + " " + (ws.cwd || "") + " " + (ws.worktree ? ws.worktree.branch : ""), run: () => (setView("terminal"), tryRpc("workspace.focus", { id: ws.id })) });
+      for (const p of wsPanes(ws)) {
+        const kind = p.agent ? (S.kinds.find((k) => k.kind === p.agent.kind) || {}).display || p.agent.kind : t("cc.shell");
+        const st = p.agent ? " · " + t("state." + p.agent.state) : "";
+        out.push({ kind: "pane", label: agentLabel(p), keys: kind + " · " + ws.label + st, hay: [agentLabel(p), kind, p.agent ? p.agent.kind : "", ws.label, p.id, p.title || ""].join(" "), run: () => goPane(p.id) });
+      }
+    }
+    return out;
+  }
   function palette() {
     const inp = h("input", { type: "text", placeholder: t("pal.placeholder") });
-    const list = h("div", { class: "pal-list" });
+    const list = h("div", { class: "pal-list", role: "listbox" });
+    const all = paletteEntries();
     let items = [];
     let idx = 0;
-    const score = (a, q) => {
-      const hay = (I18N.ko["act." + a.id] + " " + I18N.en["act." + a.id] + " " + (a.kw || "") + " " + a.id).toLowerCase();
-      return q.split(/\s+/).every((w) => hay.includes(w));
-    };
+    const score = (e, q) => q.split(/\s+/).every((w) => e.hay.toLowerCase().includes(w));
+    const KIND_ORDER = { pane: 0, workspace: 1, action: 2 };
     const draw = () => {
       clear(list);
       const q = inp.value.trim().toLowerCase();
-      items = ACTIONS.filter((a) => !q || score(a, q));
+      // 검색어가 없으면 동작만(예전과 같게), 있으면 창·작업 공간을 먼저 보여 준다.
+      items = q ? all.filter((e) => score(e, q)).sort((x, y) => KIND_ORDER[x.kind] - KIND_ORDER[y.kind]) : all.filter((e) => e.kind === "action");
       idx = clamp(idx, 0, Math.max(0, items.length - 1));
       if (!items.length) list.append(h("div", { class: "muted", text: t("pal.none") }));
-      items.forEach((a, i) =>
+      items.forEach((e, i) =>
         list.append(
           h(
             "div",
-            { class: "pal-item" + (i === idx ? " sel" : ""), onmousedown: (e) => (e.preventDefault(), doneRef(a.id)) },
-            h("span", { text: actLabel(a) }),
-            h("span", { class: "keys", text: a.keys ? keyLabel(a.keys) : "" }),
+            { class: "pal-item" + (i === idx ? " sel" : ""), role: "option", "aria-selected": i === idx ? "true" : "false", onmousedown: (ev) => (ev.preventDefault(), doneRef(e)) },
+            h("span", { class: "pal-main" }, h("span", { class: "pal-kind pk-" + e.kind, text: t("pal.kind." + e.kind) }), h("span", { class: "pal-label", text: e.label })),
+            h("span", { class: "keys", text: e.keys }),
           ),
         ),
       );
-      const s = list.querySelector(".sel");
-      if (s) s.scrollIntoView({ block: "nearest" });
+      const sel = list.querySelector(".sel");
+      if (sel) sel.scrollIntoView({ block: "nearest" });
     };
     let doneRef = () => {};
     inp.addEventListener("input", () => {
@@ -3395,11 +3469,11 @@
           draw();
         } else if (e.key === "Enter") {
           e.preventDefault();
-          if (items[idx]) done(items[idx].id);
+          if (items[idx]) done(items[idx]);
         }
       },
-    }).then((id) => {
-      if (id) setTimeout(() => runAction(id), 0);
+    }).then((e) => {
+      if (e) setTimeout(() => Promise.resolve(e.run()).catch((x) => showError(errText(x))), 0);
     });
   }
 
@@ -3612,6 +3686,7 @@
       ),
       field(t("set.theme"), sel([["dark", t("set.theme.dark")], ["light", t("set.theme.light")]], S.prefs.theme || "dark", (v) => (prefChanges.theme = v))),
       field(t("set.font_size"), num(fontSize(), (v) => (prefChanges.fontSize = v), 9, 28)),
+      field(t("set.ui_scale"), sel(UI_SCALES.map((v) => [String(v), Math.round(v * 100) + "%"]), String(uiScale()), (v) => (prefChanges.uiScale = Number(v))), t("set.ui_scale.help")),
       field(t("set.close_action"), sel([["ask", t("set.close_action.ask")], ["hide", t("set.close_action.hide")], ["quit", t("set.close_action.quit")]], S.prefs.closeAction || "ask", (v) => (prefChanges.closeAction = v))),
       field(t("set.shell"), txt(cfg.shell.program, (v) => set("config", ["shell", "program"], v), IS_WIN ? "pwsh.exe" : "/bin/zsh"), t("set.shell.help")),
       chk(cfg.ui.mask_screen, t("set.mask_screen"), (v) => {
@@ -3882,6 +3957,7 @@
     if (!result) return;
     // 앱 전용 설정
     if (prefChanges.theme) setTheme(prefChanges.theme);
+    if (prefChanges.uiScale && prefChanges.uiScale !== uiScale()) setUiScale(prefChanges.uiScale);
     if (prefChanges.closeAction) {
       S.prefs.closeAction = prefChanges.closeAction;
       savePrefs();
@@ -4065,6 +4141,7 @@
     S.session = S.prefs.session || "default";
     document.documentElement.lang = S.lang;
     document.documentElement.dataset.theme = S.prefs.theme || "dark";
+    applyUiScale();
     S.info = await invoke("app_info").catch(() => ({}));
     renderAll();
     await measureCell();

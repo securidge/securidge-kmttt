@@ -95,7 +95,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .mono, pre, code, kbd { font-family: var(--mono); }
 pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
 
-#app { display: grid; grid-template-rows: auto auto auto auto 1fr auto; height: 100vh; }
+#app { display: grid; grid-template-rows: auto auto auto auto 1fr auto; grid-template-columns: minmax(0, 1fr); height: 100vh; }
 
 /* 위쪽: 상표 + 메뉴 */
 #top { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-1) var(--sp-4); background: var(--panel); border-bottom: var(--bw) solid var(--line); }
@@ -127,7 +127,7 @@ pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
 .band.bad { background: var(--bad-soft); border-color: var(--bad); }
 
 /* 가운데 세 칸 */
-#main { display: grid; grid-template-columns: 236px 1fr; gap: var(--sp-4); padding: var(--sp-4); min-height: 0; }
+#main { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: var(--sp-4); padding: var(--sp-4); min-height: 0; }
 #sidebar, #center { background: var(--panel); border: var(--bw) solid var(--line); border-radius: var(--r-lg); min-height: 0; }
 #sidebar { display: flex; flex-direction: column; overflow: hidden; }
 #wslist { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: var(--sp-5) var(--sp-4); }
@@ -313,7 +313,7 @@ kbd { border: var(--bw) solid var(--line); border-bottom-width: 2px; border-radi
 .toast.bad, .toast.critical { border-color: var(--bad); background: var(--bad-soft); }
 
 @media (max-width: 1100px) {
-  #main { grid-template-columns: 200px 1fr; }
+  #main { grid-template-columns: 200px minmax(0, 1fr); }
 }
 
 /* 툴바 강조 버튼 */
@@ -400,7 +400,7 @@ dl.glossary dd { margin: 0; color: var(--text); }
 
 /* 사이드바 접기 */
 #rail { display: none; }
-#main.sb-collapsed { grid-template-columns: 48px 1fr; }
+#main.sb-collapsed { grid-template-columns: 48px minmax(0, 1fr); }
 #main.sb-collapsed #wslist, #main.sb-collapsed #usage { display: none; }
 #main.sb-collapsed #rail { display: flex; flex-direction: column; align-items: center; gap: var(--sp-5); padding: var(--sp-5) 0; }
 .rail-ws { position: relative; width: 32px; height: 32px; border-radius: var(--r-md); border: var(--bw) solid var(--line); background: var(--panel2); font-weight: 700; font-size: var(--fs-sm); cursor: pointer; }
@@ -575,3 +575,11 @@ button.kb-card { cursor: pointer; }
 .pane-head .mini, .pane-head .chip-btn { min-height: 0; }
 .pane-head .chip-btn { min-width: var(--target); justify-content: center; }
 #statusbar { padding-top: 1px; padding-bottom: 1px; }
+
+/* 명령 팔레트: 결과 종류(명령·창·워크스페이스) */
+.pal-item { gap: var(--sp-6); align-items: center; }
+.pal-main { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.pal-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-kind { flex: none; font-size: var(--fs-sm); color: var(--muted); border: var(--bw) solid var(--line-strong); border-radius: var(--r-pill); padding: 0 var(--sp-3); }
+.pal-kind.pk-pane { color: var(--accent); border-color: var(--accent); }
+.pal-item .keys { flex: none; }
