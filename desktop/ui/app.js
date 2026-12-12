@@ -1424,7 +1424,7 @@
       list.append(item);
     }
     sb.append(list);
-    sb.append(h("button", { class: "btn sb-new", type: "button", disabled: !S.connected, onclick: () => runAction("new_workspace") }, "+ " + t("act.new_workspace")));
+    sb.append(h("button", { class: "btn sb-new", type: "button", title: t("act.new_workspace") + " · " + keyLabel("Ctrl+Shift+N"), disabled: !S.connected, onclick: () => runAction("new_workspace") }, "+ " + t("act.new_workspace")));
   }
 
   function renderViewTabs() {
