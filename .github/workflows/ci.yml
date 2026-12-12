@@ -119,6 +119,46 @@ jobs:
           cargo test --locked
           cargo build --locked
 
+  # 데스크톱 화면 점검: desktop/ui를 Chromium(Playwright)에서 Tauri 대역과 함께 열어 잘림·가림·대비를 잰다.
+  # 고정 데이터가 실제 서버 응답과 어긋나지 않았는지도 이 커밋의 서버로 확인한다.
+  ui-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
+        with:
+          toolchain: 1.97.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+      - name: fonts (Noto CJK, DejaVu for the wide-font pass)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk fonts-dejavu-core
+      - run: cargo build -p kmttt
+      - name: fixtures still match the server
+        env:
+          SHELL: /bin/bash
+        run: node ci/ui-check/capture.js target/debug/kmttt --check
+      - name: install Playwright (version pinned in ci/ui-check/package-lock.json)
+        working-directory: ci/ui-check
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: geometry checks
+        run: node ci/ui-check/run.js
+      - name: screenshots (deviceScaleFactor 2)
+        if: always()
+        run: node ci/ui-check/run.js --shots ci/ui-check/out/screenshots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: ui-check-screenshots
+          path: ci/ui-check/out/screenshots
+          retention-days: 14
+
   deny:
     runs-on: ubuntu-latest
     steps:

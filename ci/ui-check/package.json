@@ -1,0 +1,13 @@
+{
+  "name": "kmttt-ui-check",
+  "private": true,
+  "description": "Geometry checks for the KMttt desktop UI in Chromium (Playwright). Not shipped.",
+  "license": "MIT OR Apache-2.0",
+  "scripts": {
+    "check": "node run.js",
+    "shots": "node run.js --shots screenshots"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}

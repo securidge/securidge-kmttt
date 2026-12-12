@@ -1,0 +1,57 @@
+{
+  "_note": "Hand-written, not captured. CI cannot run Claude Code or Codex, so the agent fields below are laid over the real panes in server.json. Field names and value sets follow kmttt-proto PaneInfo/AgentInfo/Protection and kmttt-server radar::Conflict. Usage percentages and token counts are made up (they cannot be produced without a signed-in account), the same way the README screenshots use made-up usage numbers. Times are seconds relative to the moment a check loads the page.",
+  "panes": {
+    "w1:p1": {
+      "agent": { "kind": "claude", "name": "cc-frontend", "state": "blocked", "since_ms": -95, "evidence": "hook: Notification (permission prompt)", "hooked": true },
+      "sandbox": "restricted",
+      "sandbox_strength": "medium",
+      "protection": { "level": "partial", "checks": [{ "id": "hook", "ok": true }, { "id": "rules", "ok": true }, { "id": "action_policy", "ok": true, "note": "observe" }, { "id": "isolation_files", "ok": false, "note": "windows_restricted" }, { "id": "isolation_network", "ok": false, "note": "windows_restricted" }, { "id": "ledger", "ok": true }] },
+      "account": "work-team",
+      "flow_states": ["secret_read"]
+    },
+    "w1:p2": {
+      "agent": { "kind": "codex", "name": "codex-backend", "state": "working", "since_ms": -40, "evidence": "osc 7501: working", "hooked": true },
+      "protection": { "level": "full", "checks": [{ "id": "hook", "ok": true }, { "id": "rules", "ok": true }, { "id": "action_policy", "ok": true, "note": "enforce" }, { "id": "isolation_files", "ok": true }, { "id": "isolation_network", "ok": true }, { "id": "ledger", "ok": true }] },
+      "program_status": { "state": "working", "kind": "task", "progress": 42, "app": "codex", "title": "cargo test --workspace", "msg": "Running cargo test --workspace (crates/kmttt-server)" }
+    },
+    "w1:p3": {
+      "agent": { "kind": "claude", "name": "cc-reviewer", "state": "working", "since_ms": -12, "evidence": "hook: PreToolUse", "hooked": true },
+      "protection": { "level": "none", "checks": [{ "id": "hook", "ok": false, "note": "fail_open" }, { "id": "rules", "ok": true }, { "id": "action_policy", "ok": true, "note": "observe" }, { "id": "isolation_files", "ok": false }, { "id": "isolation_network", "ok": false }, { "id": "ledger", "ok": true }] },
+      "account": "personal"
+    },
+    "w1:p4": {
+      "agent": { "kind": "codex", "name": "codex-docs", "state": "idle", "since_ms": -300, "evidence": "screen: prompt", "hooked": false },
+      "protection": { "level": "partial", "checks": [{ "id": "hook", "ok": true }, { "id": "rules", "ok": true }, { "id": "action_policy", "ok": true, "note": "observe" }, { "id": "isolation_files", "ok": false }, { "id": "isolation_network", "ok": false }, { "id": "ledger", "ok": true }] },
+      "learning": true
+    }
+  },
+  "conflicts": [
+    { "repo": "kmttt-web", "file": "desktop/ui/app.js", "kind": "same_worktree", "panes": ["w1:p1", "w1:p3"], "worktrees": [] },
+    { "repo": "kmttt-web", "file": "desktop/ui/styles.css", "kind": "worktrees", "panes": ["w1:p1", "w1:p3"], "worktrees": ["main", "ui-polish"] }
+  ],
+  "usage": {
+    "claude": { "agent": "claude", "primary": { "used_percent": 91, "resets_at": 5400, "window_minutes": 300 }, "secondary": { "used_percent": 64, "resets_at": 302400, "window_minutes": 10080 }, "updated_ms": -30, "source": "statusline" },
+    "codex": { "agent": "codex", "primary": { "used_percent": 38, "resets_at": 9000, "window_minutes": 300 }, "secondary": { "used_percent": 22, "resets_at": 400000, "window_minutes": 10080 }, "updated_ms": -60, "source": "session" },
+    "claude_connected": true,
+    "claude_hooks": true
+  },
+  "tokens": {
+    "w1:p1": { "kind": "claude", "total": 1840000, "rate": [900, 1500, 2200, 4000, 3200, 2600] },
+    "w1:p2": { "kind": "codex", "total": 760000, "rate": [400, 600, 1200, 900, 1800, 2100] },
+    "w1:p3": { "kind": "claude", "total": 312000, "rate": [0, 300, 800, 600, 900, 700] },
+    "w1:p4": { "kind": "codex", "total": 52000, "rate": [0, 0, 100, 0, 200, 0], "guess": true }
+  },
+  "config": {
+    "_note": "Mirror of kmttt-core Config::default() as the desktop settings_read command returns it (serde field names). The policy part of settings_read comes from server.json policy.",
+    "language": "en",
+    "onboarding": true,
+    "keys": {},
+    "ui": { "sidebar_width": 30, "redraw_on_focus_gained": true, "mask_screen": false, "toast": { "delivery": "kmttt", "delay_seconds": 0 } },
+    "shell": { "program": "", "args": [] },
+    "worktrees": { "directory": "" },
+    "experimental": { "pane_history": false },
+    "ledger": { "level": "metadata", "encrypt": false, "checkpoint_secs": 60, "checkpoint_records": 1000, "mirror_file": "", "syslog_udp": "", "ocsf_file": "", "webhook_url": "" },
+    "console": { "allow_actions": false },
+    "redact": {}
+  }
+}

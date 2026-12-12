@@ -1,0 +1,4 @@
+{
+  "_note": "Allowed exceptions to the checks, each with a reason. check is the check id, selector is matched against the element.",
+  "exceptions": []
+}

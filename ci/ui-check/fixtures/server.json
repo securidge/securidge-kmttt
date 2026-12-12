@@ -1,0 +1,422 @@
+{
+  "_note": "Captured from a real kmttt server by ci/ui-check/capture.js. Machine-specific values (paths, pids, times) are replaced. Agent details on panes are not here: see overlay.json.",
+  "panes": {
+    "a": "w1:p1",
+    "b": "w1:p2",
+    "c": "w1:p3",
+    "d": "w1:p4"
+  },
+  "snapshot": {
+    "focus_workspace": "w1",
+    "panes": [
+      {
+        "agent": null,
+        "blocked_calls": 0,
+        "cols": 80,
+        "command": "powershell.exe",
+        "cpu": 0,
+        "cwd": "~/work/kmttt-web",
+        "egress_locked": false,
+        "exited": null,
+        "id": "w1:p1",
+        "last_line": "max-count=200 -- crates/kmttt-server/src/rpc.rs desktop/ui/app.js'",
+        "learning": false,
+        "mem_bytes": 99262464,
+        "pid": 4242,
+        "procs": 2,
+        "rows": 23,
+        "sandbox": "none",
+        "sandbox_strength": "none",
+        "tab": "w1:t1",
+        "title": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "workspace": "w1"
+      },
+      {
+        "agent": null,
+        "blocked_calls": 0,
+        "cols": 79,
+        "command": "powershell.exe",
+        "cpu": 0,
+        "cwd": "~/work/kmttt-web",
+        "egress_locked": false,
+        "exited": null,
+        "id": "w1:p2",
+        "last_line": "PS ~/work/kmttt-web>",
+        "learning": false,
+        "mem_bytes": 75882496,
+        "pid": 4242,
+        "procs": 1,
+        "rows": 23,
+        "sandbox": "none",
+        "sandbox_strength": "none",
+        "tab": "w1:t1",
+        "title": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "workspace": "w1"
+      },
+      {
+        "agent": null,
+        "blocked_calls": 0,
+        "cols": 80,
+        "command": "powershell.exe",
+        "cpu": 0,
+        "cwd": "~/work/kmttt-web",
+        "egress_locked": false,
+        "exited": null,
+        "id": "w1:p3",
+        "last_line": "PS ~/work/kmttt-web>",
+        "learning": false,
+        "mem_bytes": 75747328,
+        "pid": 4242,
+        "procs": 1,
+        "rows": 22,
+        "sandbox": "none",
+        "sandbox_strength": "none",
+        "tab": "w1:t1",
+        "title": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "workspace": "w1"
+      },
+      {
+        "agent": null,
+        "blocked_calls": 0,
+        "cols": 79,
+        "command": "powershell.exe",
+        "cpu": 0,
+        "cwd": "~/work/kmttt-web",
+        "egress_locked": false,
+        "exited": null,
+        "id": "w1:p4",
+        "last_line": "PS ~/work/kmttt-web>",
+        "learning": false,
+        "mem_bytes": 75612160,
+        "pid": 4242,
+        "procs": 1,
+        "rows": 22,
+        "sandbox": "none",
+        "sandbox_strength": "none",
+        "tab": "w1:t1",
+        "title": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "workspace": "w1"
+      }
+    ],
+    "session": "uicheck",
+    "workspaces": [
+      {
+        "cwd": "~/work/kmttt-web",
+        "focus_tab": "w1:t1",
+        "id": "w1",
+        "label": "kmttt-web",
+        "tabs": [
+          {
+            "focus": "w1:p1",
+            "id": "w1:t1",
+            "label": "main",
+            "layout": {
+              "a": {
+                "a": {
+                  "pane": "w1:p1",
+                  "type": "leaf"
+                },
+                "b": {
+                  "pane": "w1:p3",
+                  "type": "leaf"
+                },
+                "dir": "down",
+                "ratio": 0.5,
+                "type": "split"
+              },
+              "b": {
+                "a": {
+                  "pane": "w1:p2",
+                  "type": "leaf"
+                },
+                "b": {
+                  "pane": "w1:p4",
+                  "type": "leaf"
+                },
+                "dir": "down",
+                "ratio": 0.5,
+                "type": "split"
+              },
+              "dir": "right",
+              "ratio": 0.5,
+              "type": "split"
+            },
+            "zoomed": false
+          }
+        ],
+        "worktree": null
+      }
+    ]
+  },
+  "approvals": [
+    {
+      "action": "pane.run",
+      "caller": "w1:p1",
+      "detail": "echo uicheck; git log --oneline --decorate --graph --all --max-count=200 -- crates/kmttt-server/src/rpc.rs desktop/ui/app.js",
+      "expires_ms": 1797033572822,
+      "id": 1,
+      "session_ok": true,
+      "target": "w1:p2",
+      "ts_ms": 1797033452822
+    }
+  ],
+  "grants": [],
+  "control": {
+    "action_policy": {
+      "mode": "observe",
+      "pack_errors": 0,
+      "rules_active": 16,
+      "rules_enforce": 0,
+      "strictness": 1,
+      "threshold": 5,
+      "user_packs": 0
+    },
+    "approvals": [
+      {
+        "action": "pane.run",
+        "caller": "w1:p1",
+        "detail": "echo uicheck; git log --oneline --decorate --graph --all --max-count=200 -- crates/kmttt-server/src/rpc.rs desktop/ui/app.js",
+        "expires_ms": 1797033572822,
+        "id": 1,
+        "session_ok": true,
+        "target": "w1:p2",
+        "ts_ms": 1797033452822
+      }
+    ],
+    "blocked_today": 0,
+    "conflicts": [],
+    "events": [],
+    "flows": [],
+    "hooks": [
+      {
+        "agent": "claude",
+        "state": "missing"
+      },
+      {
+        "agent": "codex",
+        "state": "absent"
+      }
+    ],
+    "integrity": {
+      "detail": "1 records, 0 checkpoints, 1 unsigned at tail",
+      "key_fingerprint": "2ea3c245ef6cbb3f",
+      "last_checkpoint_ms": null,
+      "level": "metadata",
+      "ok": true,
+      "records": 19
+    },
+    "machine": "build-host",
+    "panes": [
+      {
+        "agent": null,
+        "blocked_calls": 0,
+        "cols": 80,
+        "command": "powershell.exe",
+        "cpu": 0,
+        "cwd": "~/work/kmttt-web",
+        "egress_locked": false,
+        "exited": null,
+        "id": "w1:p1",
+        "last_line": "max-count=200 -- crates/kmttt-server/src/rpc.rs desktop/ui/app.js'",
+        "learning": false,
+        "mem_bytes": 99262464,
+        "pid": 4242,
+        "procs": 2,
+        "rows": 23,
+        "sandbox": "none",
+        "sandbox_strength": "none",
+        "tab": "w1:t1",
+        "title": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "workspace": "w1"
+      },
+      {
+        "agent": null,
+        "blocked_calls": 0,
+        "cols": 79,
+        "command": "powershell.exe",
+        "cpu": 0,
+        "cwd": "~/work/kmttt-web",
+        "egress_locked": false,
+        "exited": null,
+        "id": "w1:p2",
+        "last_line": "PS ~/work/kmttt-web>",
+        "learning": false,
+        "mem_bytes": 75882496,
+        "pid": 4242,
+        "procs": 1,
+        "rows": 23,
+        "sandbox": "none",
+        "sandbox_strength": "none",
+        "tab": "w1:t1",
+        "title": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "workspace": "w1"
+      },
+      {
+        "agent": null,
+        "blocked_calls": 0,
+        "cols": 80,
+        "command": "powershell.exe",
+        "cpu": 0,
+        "cwd": "~/work/kmttt-web",
+        "egress_locked": false,
+        "exited": null,
+        "id": "w1:p3",
+        "last_line": "PS ~/work/kmttt-web>",
+        "learning": false,
+        "mem_bytes": 75747328,
+        "pid": 4242,
+        "procs": 1,
+        "rows": 22,
+        "sandbox": "none",
+        "sandbox_strength": "none",
+        "tab": "w1:t1",
+        "title": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "workspace": "w1"
+      },
+      {
+        "agent": null,
+        "blocked_calls": 0,
+        "cols": 79,
+        "command": "powershell.exe",
+        "cpu": 0,
+        "cwd": "~/work/kmttt-web",
+        "egress_locked": false,
+        "exited": null,
+        "id": "w1:p4",
+        "last_line": "PS ~/work/kmttt-web>",
+        "learning": false,
+        "mem_bytes": 75612160,
+        "pid": 4242,
+        "procs": 1,
+        "rows": 22,
+        "sandbox": "none",
+        "sandbox_strength": "none",
+        "tab": "w1:t1",
+        "title": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "workspace": "w1"
+      }
+    ],
+    "posture": {
+      "baseline_ms": 1797033452278,
+      "changes": [],
+      "checked_ms": 1797033452278,
+      "findings": [],
+      "items": 463
+    },
+    "session": "uicheck",
+    "tools": [],
+    "ts_ms": 1797033459519,
+    "version": "1.5.0",
+    "would_block_today": 0
+  },
+  "policy": {
+    "action_policy": {
+      "mode": "observe",
+      "rules": {},
+      "score_threshold": 5,
+      "strictness": 1
+    },
+    "defaults": {
+      "agent_create": "allow",
+      "agent_read": "masked",
+      "agent_to_agent_prompt": "ask",
+      "agent_to_agent_run": "ask",
+      "ask_timeout_secs": 120,
+      "rate_per_min": 120
+    },
+    "disable_builtin_tool_rules": false,
+    "identify": {
+      "trusted_launchers": []
+    },
+    "rule": [],
+    "sandbox": {
+      "agent_services": true,
+      "allow_tcp_ports": [],
+      "container_image": "node:22-bookworm",
+      "container_network": "bridge",
+      "default_profile": "none",
+      "egress_allow": [
+        "github.com",
+        "githubusercontent.com",
+        "registry.npmjs.org",
+        "crates.io",
+        "static.crates.io",
+        "pypi.org",
+        "files.pythonhosted.org"
+      ],
+      "egress_enforce": true,
+      "memory_limit_mb": 8192,
+      "per_agent": {},
+      "process_limit": 512,
+      "worktree_profile": "none",
+      "wsl_distro": ""
+    },
+    "tool_rule": []
+  },
+  "status": {
+    "clients": 3,
+    "panes": 4,
+    "pid": 4242,
+    "protocol": 1,
+    "session": "uicheck",
+    "uptime_secs": 8,
+    "version": "1.5.0"
+  },
+  "accounts": [
+    {
+      "agent": "claude",
+      "name": "",
+      "status": {
+        "logged_in": true,
+        "email": "dev@example.com",
+        "org": "Example Org"
+      }
+    },
+    {
+      "agent": "codex",
+      "name": "",
+      "status": {
+        "logged_in": true
+      }
+    }
+  ],
+  "tasks": [],
+  "profiles": [],
+  "kinds": [
+    {
+      "kind": "claude",
+      "display": "Claude Code",
+      "launch": "claude"
+    },
+    {
+      "kind": "codex",
+      "display": "Codex CLI",
+      "launch": "codex"
+    },
+    {
+      "kind": "opencode",
+      "display": "OpenCode",
+      "launch": "opencode"
+    },
+    {
+      "kind": "cursor",
+      "display": "Cursor Agent CLI",
+      "launch": "cursor-agent"
+    },
+    {
+      "kind": "copilot",
+      "display": "GitHub Copilot CLI",
+      "launch": "copilot"
+    },
+    {
+      "kind": "gemini",
+      "display": "Gemini CLI",
+      "launch": "gemini"
+    },
+    {
+      "kind": "aider",
+      "display": "Aider",
+      "launch": "aider"
+    }
+  ]
+}
