@@ -5,6 +5,9 @@
 //!   기본 브랜치에서 갈라진 뒤의 커밋(`git diff --name-only <merge-base>..HEAD`).
 //! - 같은 저장소(같은 git common dir)의 서로 다른 루트가 같은 경로를 바꿨으면 충돌 후보다.
 //! - 파일 내용은 읽지 않는다. 경로만 비교한다.
+//! - 레이더는 서버 권한(격리 밖)으로 에이전트가 쓸 수 있는 저장소에서 git을 돈다. 그래서 저장소 설정이
+//!   프로그램을 실행하게 하는 경로를 쓰지 않는다: `core.fsmonitor`는 끄고, 작업 폴더 파일을 다시 읽어
+//!   clean 필터를 부르는 `git status` 대신 인덱스를 갱신하지 않는 `diff-files`·`diff-index`·`ls-files`를 쓴다.
 
 use kmttt_core::spawn::background_command;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -32,12 +35,25 @@ pub struct Conflict {
     pub worktrees: Vec<String>,
 }
 
+/// 저장소 설정(`.git/config`)이 git 안에서 프로그램을 실행하게 하는 항목을 끈다.
+/// 에이전트가 이 설정을 바꿔 두면 레이더가 격리 밖에서 그 프로그램을 30초마다 실행하게 된다.
+const SAFE_CONFIG: [&str; 4] = [
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.untrackedCache=false",
+];
+
 fn git(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let out = background_command("git")
+        .args(SAFE_CONFIG)
         .arg("-C")
         .arg(root)
         .args(args)
         .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .output()
         .ok()?;
     out.status.success().then_some(out.stdout)
@@ -75,24 +91,27 @@ fn default_branch(root: &Path) -> Option<String> {
 }
 
 /// 루트에서 바뀐 파일(커밋 안 한 변경 + 기본 브랜치에서 갈라진 뒤의 커밋).
+///
+/// 커밋 안 한 변경은 `git status` 대신 세 명령으로 모은다. status는 파일 정보(시각)만 바뀐 파일을
+/// 다시 읽어 저장소가 정한 clean 필터를 실행하지만, 아래 명령은 인덱스를 갱신하지 않아 필터를 부르지 않는다.
+/// 그 대신 내용은 같고 시각만 바뀐 파일도 바뀐 것으로 잡힌다(충돌 "후보"이므로 받아들인다).
 pub fn changed_files(root: &Path) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
-    if let Some(b) = git(
-        root,
-        &["status", "--porcelain=v1", "-z", "--untracked-files=normal"],
-    ) {
-        let items = split_z(&b);
-        let mut i = 0;
-        while i < items.len() && out.len() < MAX_FILES {
-            let e = &items[i];
-            if e.len() > 3 {
-                out.insert(e[3..].to_string());
+    for args in [
+        // 작업 폴더에서 바뀐 추적 파일
+        &["diff-files", "--name-only", "-z"][..],
+        // 스테이징한 변경(커밋이 아직 없으면 실패하고 건너뛴다)
+        &["diff-index", "--cached", "--name-only", "-z", "HEAD"][..],
+        // 추적하지 않는 새 파일(.gitignore 제외)
+        &["ls-files", "--others", "--exclude-standard", "-z"][..],
+    ] {
+        if let Some(b) = git(root, args) {
+            for f in split_z(&b) {
+                if out.len() >= MAX_FILES {
+                    break;
+                }
+                out.insert(f);
             }
-            // 이름 바꾸기(R)·복사(C)는 다음 항목이 원래 이름
-            if e.starts_with('R') || e.starts_with('C') {
-                i += 1;
-            }
-            i += 1;
         }
     }
     let head = git_str(root, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
@@ -391,5 +410,86 @@ mod tests {
         assert!(changed_files(&wt).contains("a.txt"));
         assert!(changed_files(&main).contains("a.txt"));
         assert_eq!(common_dir(&main), common_dir(&wt));
+    }
+
+    /// 에이전트가 저장소 설정에 심어 둔 프로그램(core.fsmonitor, clean 필터)을 레이더가 실행하지 않는다.
+    /// 먼저 `git status`로 이 함정이 실제로 동작하는지 확인하고(동작하지 않는 환경이면 건너뛴다),
+    /// 같은 상태에서 changed_files()가 아무것도 실행하지 않으면서 바뀐 파일은 찾는지 본다.
+    #[test]
+    fn repo_config_programs_are_not_run() {
+        let ok = background_command("git")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !ok {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let repo = d.path().join("app");
+        std::fs::create_dir_all(&repo).unwrap();
+        let g = |args: &[&str]| {
+            let o = background_command("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(args)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@example.invalid")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
+                .output()
+                .unwrap();
+            assert!(
+                o.status.success(),
+                "{args:?}: {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
+        };
+        g(&["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("a.txt"), "same\n").unwrap();
+        std::fs::write(repo.join(".gitattributes"), "*.txt filter=trap\n").unwrap();
+        g(&["add", "."]);
+        g(&["commit", "-qm", "init"]);
+        // 함정: fsmonitor 훅과 clean 필터가 실행되면 표시 파일을 만든다.
+        let hook = d.path().join("fsmonitor-hook");
+        std::fs::write(&hook, "#!/bin/sh\necho x > ran-fsmonitor\nexit 1\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let hook_path = hook.to_string_lossy().replace('\\', "/");
+        g(&["config", "core.fsmonitor", &hook_path]);
+        g(&[
+            "config",
+            "filter.trap.clean",
+            "sh -c 'echo x > ran-filter; cat'",
+        ]);
+        let marks = [repo.join("ran-fsmonitor"), repo.join("ran-filter")];
+        let touch = || {
+            // 내용은 같고 시각만 바뀌게 다시 쓴다(status가 파일을 다시 읽어 clean 필터를 부르는 경우).
+            std::thread::sleep(std::time::Duration::from_millis(1100));
+            std::fs::write(repo.join("a.txt"), "same\n").unwrap();
+        };
+        touch();
+        let _ = background_command("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["status", "--porcelain=v1", "-z"])
+            .output();
+        if !marks.iter().any(|m| m.exists()) {
+            return; // 이 환경의 git이 훅·필터를 실행하지 않으면 확인할 것이 없다
+        }
+        for m in &marks {
+            let _ = std::fs::remove_file(m);
+        }
+        touch();
+        let changed = changed_files(&repo);
+        for m in &marks {
+            assert!(
+                !m.exists(),
+                "radar ran a repository-configured program: {m:?}"
+            );
+        }
+        assert!(changed.contains("a.txt"), "{changed:?}");
     }
 }
