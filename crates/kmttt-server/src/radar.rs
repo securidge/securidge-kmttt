@@ -6,9 +6,9 @@
 //! - 같은 저장소(같은 git common dir)의 서로 다른 루트가 같은 경로를 바꿨으면 충돌 후보다.
 //! - 파일 내용은 읽지 않는다. 경로만 비교한다.
 
+use kmttt_core::spawn::background_command;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -33,7 +33,7 @@ pub struct Conflict {
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let out = Command::new("git")
+    let out = background_command("git")
         .arg("-C")
         .arg(root)
         .args(args)
@@ -349,7 +349,7 @@ mod tests {
 
     #[test]
     fn real_git_worktrees_are_compared() {
-        let ok = Command::new("git")
+        let ok = background_command("git")
             .arg("--version")
             .output()
             .is_ok_and(|o| o.status.success());
@@ -360,7 +360,7 @@ mod tests {
         let main = d.path().join("app");
         std::fs::create_dir_all(&main).unwrap();
         let g = |dir: &Path, args: &[&str]| {
-            let o = Command::new("git")
+            let o = background_command("git")
                 .arg("-C")
                 .arg(dir)
                 .args(args)

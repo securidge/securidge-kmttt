@@ -192,7 +192,7 @@ impl Server {
         } else {
             ("KMTTT_CODEX_CONFIG", dir.join("config.toml"))
         };
-        let out = std::process::Command::new(&self.opts.kmttt_exe)
+        let out = kmttt_core::spawn::background_command(&self.opts.kmttt_exe)
             .args(["integration", "install", agent])
             .env(var, &path)
             .output();

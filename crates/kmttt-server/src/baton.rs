@@ -17,7 +17,7 @@ const MAX_FILES: usize = 40;
 const MAX_TOOLS: usize = 12;
 
 fn git_line(root: &Path, args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("git")
+    let out = kmttt_core::spawn::background_command("git")
         .arg("-C")
         .arg(root)
         .args(args)

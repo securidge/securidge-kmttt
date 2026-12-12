@@ -160,7 +160,7 @@ async fn run_plugin(
     if local.is_file() {
         parts[0] = local.display().to_string();
     }
-    let mut cmd = tokio::process::Command::new(&parts[0]);
+    let mut cmd = tokio::process::Command::from(kmttt_core::spawn::background_command(&parts[0]));
     cmd.args(&parts[1..])
         .current_dir(&p.dir)
         .env("KMTTT_PLUGIN", &p.manifest.name)

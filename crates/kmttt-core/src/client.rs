@@ -122,7 +122,7 @@ impl RpcClient {
         remote_bin: &str,
     ) -> Result<(Self, Notifications)> {
         let (host, port) = parse_ssh_target(target);
-        let mut cmd = tokio::process::Command::new("ssh");
+        let mut cmd = tokio::process::Command::from(crate::spawn::background_command("ssh"));
         cmd.arg("-T").arg("-o").arg("BatchMode=yes");
         if let Some(p) = port {
             cmd.arg("-p").arg(p.to_string());

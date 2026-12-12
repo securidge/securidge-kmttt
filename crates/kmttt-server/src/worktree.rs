@@ -1,14 +1,14 @@
 //! git worktree를 워크스페이스로 다룬다.
 
 use anyhow::{bail, Context, Result};
+use kmttt_core::spawn::background_command;
 use kmttt_proto::WorktreeInfo;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
     // 회수기(reaper)가 종료 상태를 가로채지 않게 잠금 안에서 띄우고 등록한다.
     let mut guard = kmttt_pty::reaper::spawn_lock();
-    let child = Command::new("git")
+    let child = background_command("git")
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -135,14 +135,14 @@ mod tests {
 
     #[test]
     fn create_and_remove_in_temp_repo() {
-        if Command::new("git").arg("--version").output().is_err() {
+        if background_command("git").arg("--version").output().is_err() {
             return;
         }
         let d = tempfile::tempdir().unwrap();
         let repo = d.path().join("repo");
         std::fs::create_dir_all(&repo).unwrap();
         let g = |args: &[&str]| {
-            Command::new("git")
+            background_command("git")
                 .arg("-C")
                 .arg(&repo)
                 .args(["-c", "user.name=t", "-c", "user.email=t@t"])

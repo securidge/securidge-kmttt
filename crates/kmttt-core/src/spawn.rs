@@ -6,6 +6,21 @@ use anyhow::{anyhow, Context, Result};
 use std::path::Path;
 use std::time::Duration;
 
+/// Build a background command without opening a console window on Windows.
+/// Interactive terminal panes must use the PTY path instead.
+pub fn background_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    let cmd = std::process::Command::new(program);
+    #[cfg(windows)]
+    let cmd = {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+        let mut cmd = cmd;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd
+    };
+    cmd
+}
+
 /// 서버에 붙는다. 없으면 `exe`(kmttt 실행 파일)로 서버를 띄운 뒤 붙는다.
 pub async fn ensure_server(exe: &Path, session: &str) -> Result<(RpcClient, Notifications)> {
     if let Ok(c) = RpcClient::connect_local(session).await {
