@@ -11,9 +11,12 @@
   const emit = (ev, payload) => (listeners.get(ev) || []).forEach((fn) => fn({ event: ev, payload }));
   const note = (method, params) => emit("kmttt-note", { gen: 1, method, params });
   U.calls = [];
+  // 기능 검사용: 서버 알림을 흉내 내 보낸다(상태 깜박임 확인 등).
+  U.note = (method, params) => note(method, params);
 
   // ── 스냅숏: 실제 서버 응답 위에 시나리오(에이전트·상태)를 얹는다 ──
   const snap = clone(U.fix.snapshot);
+  U.snap = snap;
   if (scen.noWorkspace) {
     snap.workspaces = [];
     snap.panes = [];

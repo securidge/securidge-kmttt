@@ -209,6 +209,27 @@ async function featureChecks(browser) {
   const scale = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--ui-scale").trim());
   if (scale !== "1.5") bad.push("C1: --ui-scale is " + scale + " after choosing 150%");
   if (!(await calls()).some((c) => c.startsWith("rpc:client.viewport"))) bad.push("C1: changing the UI scale did not send a new viewport to the server");
+  // 상태 표시 안정화: 서버 상태가 잠깐 바뀌었다 돌아오면 창 머리 글자를 바꾸지 않고, 2초 이어지면 바꾼다.
+  const stText = () => page.evaluate(() => (document.querySelector('.pane[data-pane="w1:p2"] .ph-st') || {}).textContent || "");
+  const setState = (st) =>
+    page.evaluate((st) => {
+      const U = window.__UICHECK;
+      U.snap.panes.find((p) => p.id === "w1:p2").agent.state = st;
+      U.note("snapshot", JSON.parse(JSON.stringify(U.snap)));
+    }, st);
+  const before = await stText();
+  await setState("idle");
+  await page.waitForTimeout(300);
+  const during = await stText();
+  await setState("working");
+  await page.waitForTimeout(2600);
+  if (during !== before) bad.push("state flicker: a 0.3s state change reached the pane header (" + before + " → " + during + ")");
+  if ((await stText()) !== before) bad.push("state flicker: a 0.4s state change reached the pane header (" + before + " → " + (await stText()) + ")");
+  await setState("idle");
+  await page.waitForTimeout(2600);
+  if ((await stText()) === before) bad.push("state hold: a state that lasted 2.6s was not shown in the pane header");
+  await setState("working");
+  await page.waitForTimeout(2600);
   // C4: 좁은 창 머리의 ⋯ 메뉴에 접힌 표시가 있다
   await openScenario(page, SCENARIOS.find((x) => x.id === "pane-head-300"), { lang: "en", theme: "dark", scale: 1 });
   await page.locator('.pane[data-pane="w1:p1"] .ph-more').click();

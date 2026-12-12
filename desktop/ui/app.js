@@ -460,7 +460,7 @@
       S.gen = r.gen;
       S.connected = true;
       S.everConnected = true;
-      S.snap = r.snapshot;
+      S.snap = stabilize(r.snapshot);
       S.info = await invoke("app_info");
       await loadPolicy();
       pollNow();
@@ -490,7 +490,7 @@
     const p = m.params || {};
     switch (m.method) {
       case "snapshot":
-        S.snap = p;
+        S.snap = stabilize(p);
         renderAll();
         break;
       case "pane.bootstrap": {
@@ -513,6 +513,55 @@
         break;
     }
   });
+  // ───────────── 에이전트 상태 표시 안정화 ─────────────
+  // 서버는 화면을 보고 상태(작업 중·입력 대기·유휴 등)를 추정하므로, 출력이 이어지는 동안 잠깐씩 다른
+  // 상태로 바뀌었다 돌아오곤 한다. 그대로 그리면 창 머리·상태 줄·사이드바 글자가 깜박인다.
+  // 새 상태가 STATE_HOLD_MS 동안 이어졌을 때만 화면에 반영한다(처음 보는 창은 바로 반영).
+  const STATE_HOLD_MS = 2000;
+  const stShown = new Map(); // 창 ID → { state: 화면에 보이는 상태, cand: 새로 들어온 상태, since: cand가 처음 온 시각 }
+  let rawSnap = null;
+  let stTimer = 0;
+  function stableState(id, raw, now) {
+    let e = stShown.get(id);
+    if (!e) {
+      e = { state: raw, cand: raw, since: now };
+      stShown.set(id, e);
+    }
+    if (raw === e.state) e.cand = raw;
+    else {
+      if (raw !== e.cand) {
+        e.cand = raw;
+        e.since = now;
+      }
+      if (now - e.since >= STATE_HOLD_MS) e.state = raw;
+    }
+    return e;
+  }
+  function stabilize(sn) {
+    rawSnap = sn;
+    if (!sn || !sn.panes) return sn;
+    const now = Date.now();
+    let wait = Infinity;
+    const live = new Set();
+    const panes = sn.panes.map((p) => {
+      if (!p.agent) return p;
+      live.add(p.id);
+      const e = stableState(p.id, p.agent.state, now);
+      if (e.cand !== e.state) wait = Math.min(wait, STATE_HOLD_MS - (now - e.since));
+      return e.state === p.agent.state ? p : { ...p, agent: { ...p.agent, state: e.state } };
+    });
+    for (const id of stShown.keys()) if (!live.has(id)) stShown.delete(id);
+    // 바뀐 상태가 유지되면 서버 알림이 없어도 정해진 시간 뒤 다시 그린다.
+    clearTimeout(stTimer);
+    if (wait !== Infinity)
+      stTimer = setTimeout(() => {
+        if (!rawSnap) return;
+        S.snap = stabilize(rawSnap);
+        renderAll();
+      }, Math.max(0, wait) + 20);
+    return { ...sn, panes };
+  }
+
   // ───────────── 창 닫기·끝내기 ─────────────
   // X 버튼: 트레이로 숨기기 / 프로그램 끝내기(서버와 에이전트까지 종료)를 묻는다.
   const agentCount = () => (S.snap ? snap().panes.filter((p) => p.agent).length : 0);
@@ -3376,6 +3425,8 @@
     }
     terms.clear();
     S.snap = null;
+    rawSnap = null;
+    stShown.clear();
     S.connected = false;
     await invoke("disconnect");
     await connect(true);
