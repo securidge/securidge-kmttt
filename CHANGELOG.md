@@ -9,6 +9,7 @@
 - 계정 프로필로 시작한 창의 훅 상태를 1분마다 다시 확인합니다(이전에는 시작 시점 값에 머묾) / Hook status of panes started with an account profile is refreshed every minute instead of staying at its start-time value
 - 가이드의 작업별 안내에 계정 프로필, 작업 넘기기, 충돌 확인을 더했습니다 / The guide's how-to list covers account profiles, handoff and conflicts
 - README와 사용 가이드를 1.5.0 화면으로 바꾸고, 실행 파일에 OS 코드 서명이 없다는 점과 확인 방법(minisign, 빌드 출처 증명), macOS Gatekeeper 안내를 더했습니다 / README and user guide show the 1.5.0 screens, state that executables are not OS code-signed, explain verification (minisign, build provenance) and add macOS Gatekeeper steps
+- 좁은 창에서 승인 알림 막대의 요청 내용, 창 머리의 닫기·최대화 버튼, 상태 줄의 승인·입력 대기 칩이 잘리던 문제를 고쳤습니다. 공간이 모자라면 단축키 표시와 버튼 라벨이 짧아지고, 창 머리 표시는 우선순위대로 아이콘으로 접히거나 새 ⋯ 메뉴로 옮겨집니다 / In narrow windows the approval banner's request text, the pane header's close and zoom buttons and the status bar's waiting chip are no longer cut off: shortcut hints and button labels shorten, and pane header indicators fold to icons or move into a new ⋯ menu by priority
 
 ## 1.5.0 — 2026-12-11
 

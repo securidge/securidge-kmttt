@@ -1,14 +1,4 @@
 {
   "_note": "Violations that exist on main before the S2 fixes (D1-D4 and other cuts found by this tool). Keys are check@area. S2 must empty this list; a listed key that no longer happens fails the run, so the list cannot go stale.",
-  "known": [
-    "band-width@#alerts",
-    "ellipsis-title@#alerts",
-    "clip@.pane-head",
-    "ellipsis-title@.pane-head",
-    "clip@#statusbar",
-    "wait-chip@#statusbar",
-    "ellipsis-title@#sidebar",
-    "ellipsis-title@#view-control",
-    "clip@#panes"
-  ]
+  "known": []
 }

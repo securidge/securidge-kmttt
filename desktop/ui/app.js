@@ -646,6 +646,7 @@
       }
     });
     el.addEventListener("contextmenu", (ev) => paneMenu(ev, id));
+    headRO.observe(badge);
     badge.addEventListener("mousedown", (ev) => startMove(ev, id));
     badge.addEventListener("dblclick", (ev) => {
       if (ev.target.closest("button")) return;
@@ -804,6 +805,10 @@
       const head = !!p && p.rows < r.h;
       e.el.classList.toggle("has-head", head);
       e.el.style.setProperty("--head-h", head ? ch + "px" : "0px");
+      // 창 머리 글자는 머리 높이(터미널 한 줄)에 맞춘다. 15px보다 낮으면 칩의 위아래 여백을 없앤다(.head-tiny).
+      const tiny = ch < 15;
+      e.el.classList.toggle("head-tiny", tiny);
+      e.el.style.setProperty("--head-fs", clamp(Math.floor(ch) - (tiny ? 3 : 4), 8, 12) + "px");
       if (p && (e.term.cols !== p.cols || e.term.rows !== p.rows)) e.term.resize(Math.max(2, p.cols), Math.max(1, p.rows));
       e.el.classList.toggle("focused", id === tab.focus);
       renderBadge(e.badge, p, id);
@@ -879,48 +884,101 @@
       ev.stopPropagation();
       fn();
     };
+    // 접을 수 있는 표시(칩·상태): pri가 낮은 것부터 짧은 형태(아이콘)로 바뀌고, 그래도 넘치면 "⋯" 메뉴로 옮겨진다(fitHead).
+    // 우선순위: 충돌 > 입력 대기 > 계정 > 보호 > 학습·프로필 > 진행 표시. title에는 늘 전체 내용이 있다.
+    const item = (pri, full, short, cls, title, fn) => {
+      const props = { class: cls, title: title ? full + " · " + title : full, "data-pri": pri, "data-full": full, "data-short": short };
+      return fn ? h("button", Object.assign(props, { type: "button", onclick: stop(fn) }), full) : h("span", props, full);
+    };
     if (p.agent) {
       const st = p.agent.state;
       const kind = (S.kinds.find((k) => k.kind === p.agent.kind) || {}).display || p.agent.kind;
       badge.append(
         h("span", { class: "kdot " + (KIND_CLASS[p.agent.kind] || "k-other"), "aria-hidden": "true" }),
-        h("b", { class: "ph-name", text: agentLabel(p) }),
+        h("b", { class: "ph-name", text: agentLabel(p), title: agentLabel(p) + " · " + kind }),
         h("span", { class: "muted ph-kind", text: kind }),
-        h("span", { class: "ph-st st-" + st, text: t("state." + st) }),
+        item(st === "blocked" ? 50 : 12, t("state." + st), stateIcon[st] || "?", "ph-st st-" + st),
       );
+      const cfs = paneConflicts(p.id);
+      if (cfs.length) badge.append(item(60, "⚠ " + t("cf.chip", { n: cfs.length }), "⚠ " + cfs.length, "chip chip-btn warn", cfs.map((c) => c.file).join("\n"), () => setView("control")));
+      const ps = p.program_status;
+      if (ps && ps.state === "blocked" && ps.kind === "auth") badge.append(item(55, t("ps.auth"), "🔑", "chip chip-btn bad", t("ps.auth.h"), () => dlgPaneAccount(p)));
+      if (p.agent.kind === "claude" || p.agent.kind === "codex") badge.append(item(40, p.account ? "👤 " + p.account : "👤", "👤", "chip chip-btn ph-acc", accName(p.account) + " · " + t("acc.chip.h"), () => dlgPaneAccount(p)));
       if (p.protection) {
         const lv = p.protection.level;
-        badge.append(h("button", { class: "chip chip-btn ph-prot lv-" + lv, type: "button", title: t("pl.click"), onclick: stop(() => dlgProtectionLevel(p)) }, protIcon(lv) + " " + t("pl." + lv)));
+        badge.append(item(30, protIcon(lv) + " " + t("pl." + lv), protIcon(lv), "chip chip-btn ph-prot lv-" + lv, t("pl.click"), () => dlgProtectionLevel(p)));
       }
-      if (p.egress_locked) badge.append(h("span", { class: "chip bad ph-lock", title: t("pl.locked.h"), text: "🔒 " + t("pl.locked") }));
-      if (p.learning) badge.append(h("span", { class: "chip warn", title: t("lp.intro"), text: t("lp.chip.learning") }));
-      else if (p.project_profile) badge.append(h("span", { class: "chip", title: t("lp.version", { v: p.project_profile }), text: "v" + p.project_profile }));
-      if (p.agent.kind === "claude" || p.agent.kind === "codex") {
-        badge.append(h("button", { class: "chip chip-btn ph-acc", type: "button", title: accName(p.account) + " · " + t("acc.chip.h"), onclick: stop(() => dlgPaneAccount(p)) }, p.account ? "👤 " + p.account : "👤"));
+      if (p.egress_locked) badge.append(item(31, "🔒 " + t("pl.locked"), "🔒", "chip bad ph-lock", t("pl.locked.h")));
+      if (p.flow_states && p.flow_states.length) {
+        const flow = t("pl.flow.h", { s: p.flow_states.map((x) => t("fs." + x)).join(", ") });
+        badge.append(item(29, "⚑ " + p.flow_states.length, "⚑", "chip ph-flow", flow));
+        badge.lastChild.dataset.menu = "⚑ " + flow;
       }
-      const ps = p.program_status;
-      if (ps && ps.state === "blocked" && ps.kind === "auth") {
-        badge.append(h("button", { class: "chip chip-btn bad", type: "button", title: t("ps.auth.h"), onclick: stop(() => dlgPaneAccount(p)) }, t("ps.auth")));
-      } else if (ps && (ps.progress != null || ps.msg || ps.title)) {
+      if (p.learning) badge.append(item(20, t("lp.chip.learning"), "◎", "chip warn", t("lp.intro")));
+      else if (p.project_profile) badge.append(item(20, "v" + p.project_profile, "v" + p.project_profile, "chip", t("lp.version", { v: p.project_profile })));
+      if (ps && !(ps.state === "blocked" && ps.kind === "auth") && (ps.progress != null || ps.msg || ps.title)) {
         const pct = ps.progress != null && ps.progress >= 0 ? ps.progress + "%" : "";
-        if (pct || ps.msg || ps.title) badge.append(h("span", { class: "chip ph-ps", title: t("ps.h") + (ps.title ? "\n" + ps.title : "") + (ps.msg ? "\n" + ps.msg : ""), text: "▶ " + (pct || oneLine(ps.msg || ps.title || "", 24)) }));
+        if (pct || ps.msg || ps.title) badge.append(item(10, "▶ " + (pct || oneLine(ps.msg || ps.title || "", 24)), "▶", "chip ph-ps", t("ps.h") + (ps.title ? "\n" + ps.title : "") + (ps.msg ? "\n" + ps.msg : "")));
       }
-      const cfs = paneConflicts(p.id);
-      if (cfs.length) badge.append(h("button", { class: "chip chip-btn warn", type: "button", title: cfs.map((c) => c.file).join("\n"), onclick: stop(() => setView("control")) }, t("cf.chip", { n: cfs.length })));
-      if (p.flow_states && p.flow_states.length) badge.append(h("span", { class: "chip ph-flow", title: t("pl.flow.h", { s: p.flow_states.map((x) => t("fs." + x)).join(", ") }), text: "⚑ " + p.flow_states.length }));
     } else {
-      badge.append(h("span", { class: "muted ph-name", text: baseName(p.title || p.command || t("cc.shell")).slice(0, 40) }));
-      badge.append(h("button", { class: "mini primary", type: "button", title: t("task.agent.h"), onclick: stop(() => dlgStartAgent(id)) }, "▶ " + t("act.start_agent")));
+      const nm = baseName(p.title || p.command || t("cc.shell")).slice(0, 40);
+      badge.append(h("span", { class: "muted ph-name", text: nm, title: nm }));
+      badge.append(item(45, "▶ " + t("act.start_agent"), "▶", "mini primary", t("task.agent.h"), () => dlgStartAgent(id)));
     }
     badge.append(h("span", { class: "grow" }));
     badge.title = t("move.head.h");
-    const mini = (sym, title, fn) => h("button", { class: "mini", type: "button", title, "aria-label": title, onclick: stop(fn) }, sym);
+    const mini = (sym, title, fn, cls) => h("button", { class: "mini " + (cls || ""), type: "button", title, "aria-label": title, onclick: stop(fn) }, sym);
     badge.append(
-      mini(icon(ICON.splitRight, 13), t("act.split_right.short"), () => split("right", id)),
-      mini(icon(ICON.splitDown, 13), t("act.split_down.short"), () => split("down", id)),
-      mini("⤢", t("act.zoom"), () => zoom(id)),
-      mini("✕", t("act.close_pane"), () => closePane(id)),
+      mini(icon(ICON.splitRight, 13), t("act.split_right.short"), () => split("right", id), "ph-split"),
+      mini(icon(ICON.splitDown, 13), t("act.split_down.short"), () => split("down", id), "ph-split"),
+      mini("⤢", t("act.zoom"), () => zoom(id), "ph-fixed"),
+      h("button", { class: "mini ph-fixed ph-more", type: "button", title: t("ph.more"), "aria-label": t("ph.more"), "aria-haspopup": "menu", onclick: stop(() => headMenu(badge, id)) }, "⋯"),
+      mini("✕", t("act.close_pane"), () => closePane(id), "ph-fixed"),
     );
+    fitHead(badge);
+  }
+  // 창 머리가 넘치면 단계별로 줄인다: 칩을 짧은 형태로(낮은 우선순위부터) → 나누기 버튼 숨김(⋯ 메뉴에 있음)
+  // → 종류 이름 숨김 → 칩을 ⋯ 메뉴로(낮은 우선순위부터) → 이름 말줄임. 닫기·최대화·⋯ 버튼은 줄지 않는다.
+  // 컨테이너 쿼리 대신 ResizeObserver를 쓴다(오래된 macOS WebKit 호환).
+  function fitHead(head) {
+    if (!head.isConnected || !head.clientWidth) return;
+    head.classList.remove("no-split", "no-kind", "squeeze");
+    const items = [...head.querySelectorAll("[data-pri]")];
+    for (const c of items) {
+      c.hidden = false;
+      c.textContent = c.dataset.full;
+    }
+    const over = () => head.scrollWidth > head.clientWidth;
+    if (over()) {
+      const asc = items.slice().sort((a, b) => a.dataset.pri - b.dataset.pri);
+      const steps = [
+        ...asc.filter((c) => c.dataset.short !== c.dataset.full).map((c) => () => (c.textContent = c.dataset.short)),
+        () => head.classList.add("no-split"),
+        () => head.classList.add("no-kind"),
+        ...asc.map((c) => () => (c.hidden = true)),
+        () => head.classList.add("squeeze"),
+      ];
+      for (const s of steps) {
+        s();
+        if (!over()) break;
+      }
+    }
+    const moved = items.filter((c) => c.hidden).length;
+    const more = head.querySelector(".ph-more");
+    if (more) {
+      more.classList.toggle("has-moved", moved > 0);
+      more.title = moved ? t("ph.more.n", { n: moved }) : t("ph.more");
+    }
+  }
+  const headRO = new ResizeObserver((es) => es.forEach((e) => fitHead(e.target)));
+  // "⋯" 메뉴: 접혀서 숨은 표시를 위에 보여 주고, 그 아래는 창 우클릭 메뉴와 같은 항목.
+  function headMenu(head, id) {
+    const r = head.querySelector(".ph-more").getBoundingClientRect();
+    const extras = [...head.querySelectorAll("[data-pri]")]
+      .filter((c) => c.hidden)
+      .sort((a, b) => b.dataset.pri - a.dataset.pri)
+      .map((c) => ({ label: c.dataset.menu || c.dataset.full, title: c.title, run: c.tagName === "BUTTON" ? () => c.click() : null }));
+    paneMenu({ preventDefault() {}, clientX: Math.max(0, r.right - 250), clientY: r.bottom }, id, extras);
   }
 
   function emptyNoConn() {
@@ -941,7 +999,7 @@
     );
   }
 
-  function paneMenu(ev, id) {
+  function paneMenu(ev, id, extras) {
     ev.preventDefault();
     closeMenus();
     const e = terms.get(id);
@@ -961,6 +1019,9 @@
         },
         label,
       );
+    // 창 머리에서 접혀 숨은 표시(⋯ 메뉴로 열었을 때). 누를 수 없는 표시는 글자만 보인다.
+    for (const x of extras || []) m.append(x.run ? h("button", { class: "item", type: "button", title: x.title, onclick: () => (closeMenus(), x.run()) }, x.label) : h("div", { class: "item info", title: x.title, text: x.label }));
+    if (extras && extras.length) m.append(h("div", { class: "sep" }));
     m.append(
       item(t("act.copy"), () => copySel(id), !hasSel),
       item(t("act.paste"), () => paste(id)),
@@ -1403,34 +1464,77 @@
     if (!S.connected) return;
     const groups = { working: [], blocked: [], idle: [] };
     for (const p of agents()) groups[stGroup(p.agent.state)].push(p);
-    for (const g of ["working", "blocked", "idle"]) {
+    // 대기 칩(승인·입력 대기)이 맨 앞이고, 좁으면 다른 칩이 먼저 짧아지거나 사라진다(fitStatus).
+    for (const g of ["blocked", "working", "idle"]) {
       const n = groups[g].length;
+      const full = t("sbar." + g, { n });
       bar.append(
         h(
           "button",
-          { class: "sbchip" + (g === "blocked" && n ? " warn" : ""), type: "button", title: t("sbar.go"), disabled: !n, onclick: () => n && goPane(groups[g][0].id) },
+          { class: "sbchip sb-" + g + (g === "blocked" && n ? " warn" : ""), type: "button", title: full + " · " + t("sbar.go"), disabled: !n, onclick: () => n && goPane(groups[g][0].id) },
           h("span", { class: "sdot d-" + g, "aria-hidden": "true" }),
-          t("sbar." + g, { n }),
+          h("span", { class: "sb-l", "data-full": full, "data-short": String(n), text: full }),
         ),
       );
     }
+    fitStatus();
   }
   function renderStatus() {
-    $("#credit").textContent = t("credit");
+    const credit = $("#credit");
+    credit.textContent = t("credit");
+    credit.dataset.full = t("credit");
+    credit.dataset.short = t("credit.short");
+    credit.title = t("credit");
     let sp = $("#sponsor");
     if (!sp) {
       sp = h("button", { id: "sponsor", type: "button", onclick: () => openSponsor() });
       $("#credit").after(sp);
     }
-    sp.textContent = "♥ " + t("act.sponsor");
-    sp.title = t("sponsor.h");
+    sp.dataset.full = "♥ " + t("act.sponsor");
+    sp.dataset.short = "♥";
+    sp.textContent = sp.dataset.full;
+    sp.title = t("act.sponsor") + " · " + t("sponsor.h");
+    sp.setAttribute("aria-label", t("act.sponsor"));
     const c = clear($("#conn"));
-    if (S.connecting) c.append(h("span", { text: t("conn.connecting") }));
+    const ver = S.info && S.info.version ? " · v" + S.info.version : "";
+    const line = (full, short) => h("span", { class: "conn-t", "data-full": full, "data-short": short, text: full });
+    let full;
+    if (S.connecting) c.append(line((full = t("conn.connecting")), t("conn.connecting")));
     else if (S.connected) {
-      c.append(h("span", { class: "dot ok" }), " " + t("conn.connected", { s: S.session }) + " · " + t("profile", { p: profName(defaultProfile()) }));
-    } else c.append(h("span", { class: "dot bad" }), " " + t("conn.disconnected"));
-    if (S.info && S.info.version) c.append(" · v" + S.info.version);
+      full = t("conn.connected", { s: S.session }) + " · " + t("profile", { p: profName(defaultProfile()) }) + ver;
+      c.append(h("span", { class: "dot ok" }), " ", line(full, S.session + ver));
+    } else c.append(h("span", { class: "dot bad" }), " ", line((full = t("conn.disconnected") + ver), t("conn.disconnected")));
+    c.title = full;
+    fitStatus();
   }
+  // 상태 줄이 넘치면 연결 정보 → 저작자·후원 표시(짧은 형태로 남김) → 쉬는·작업 중 칩 순으로 줄인다.
+  // 승인·입력 대기 칩은 줄이기만 하고 숨기지 않는다.
+  function fitStatus() {
+    const bar = $("#statusbar");
+    if (!bar || !bar.clientWidth) return;
+    const short = (el, on) => el && el.dataset.full && (el.textContent = on ? el.dataset.short : el.dataset.full);
+    const conn = $("#conn .conn-t"), credit = $("#credit"), sp = $("#sponsor");
+    const chip = (g) => $("#usagebar .sb-" + g);
+    const label = (g) => $("#usagebar .sb-" + g + " .sb-l");
+    [conn, credit, sp, label("idle"), label("working"), label("blocked")].forEach((el) => short(el, false));
+    ["idle", "working"].forEach((g) => chip(g) && (chip(g).hidden = false));
+    const over = () => bar.scrollWidth > bar.clientWidth || [...bar.children].some((el) => el.scrollWidth > el.clientWidth);
+    const steps = [
+      () => short(conn, true),
+      () => short(sp, true),
+      () => short(credit, true),
+      () => short(label("idle"), true),
+      () => short(label("working"), true),
+      () => short(label("blocked"), true),
+      () => chip("idle") && (chip("idle").hidden = true),
+      () => chip("working") && (chip("working").hidden = true),
+    ];
+    for (const s of steps) {
+      if (!over()) break;
+      s();
+    }
+  }
+  new ResizeObserver(() => fitStatus()).observe(document.getElementById("statusbar"));
 
   // 남은 사용량이 15% 아래로 떨어진 한도들(닫은 알림은 같은 리셋 주기 동안 다시 띄우지 않는다).
   function lowUsage() {
@@ -1527,31 +1631,68 @@
     clear(box);
     if (b) {
       const more = bands.length > 1 ? " " + t("alert.more", { n: bands.length - 1 }) : "";
-      const band = h("div", { class: "band " + b.level }, h("span", { class: "band-t", text: b.text + more, title: (b.title || b.text) + more }));
+      // title에는 막대 글자 전체를 먼저 넣는다(말줄임으로 잘려도 전체를 볼 수 있게).
+      const band = h("div", { class: "band " + b.level }, h("span", { class: "band-t", text: b.text + more, title: b.text + more + (b.title ? "\n" + b.title : "") }));
       if (b.approval) {
         const a = b.approval;
         const left = Math.max(0, Math.round((a.expires_ms - Date.now()) / 1000));
+        const bt = band.firstChild;
+        // 요청 내용을 누르면 승인 탭(상세)으로 간다. 좁은 막대에서 [상세 정보] 버튼을 대신한다.
+        bt.classList.add("band-link");
+        bt.setAttribute("role", "link");
+        bt.tabIndex = 0;
+        bt.title += "\n" + t("alert.details.click");
+        bt.addEventListener("click", () => setView("approvals"));
+        bt.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") setView("approvals");
+        });
+        // 짧은 라벨(.lbl-short)과 단축키 표시(kbd)는 막대 폭에 따라 fitBand가 고른다. 단축키는 title에 늘 남는다.
+        const lbl = (full, short) => [h("span", { class: "lbl-full", text: full }), h("span", { class: "lbl-short", text: short })];
+        band.classList.add("ap-band");
         band.append(
-          h("b", { class: "band-cd", "data-exp": a.expires_ms, text: "⏱ " + t("alert.approval_left", { s: left }) }),
+          h("b", { class: "band-cd", "data-exp": a.expires_ms, title: t("alert.approval_left", { s: left }) }, cdText(left, false)),
           h("button", { class: "btn small primary", type: "button", title: t("alert.allow_key"), onclick: (ev) => decideApproval(ev, a, true) }, t("ap.allow"), h("kbd", { text: "Alt+Y" })),
-          ...(a.session_ok ? [h("button", { class: "btn small", type: "button", title: t("ap.session.h"), onclick: (ev) => decideApproval(ev, a, true, true) }, t("ap.session"), h("kbd", { text: "Alt+Shift+Y" }))] : []),
+          ...(a.session_ok ? [h("button", { class: "btn small", type: "button", title: t("ap.session.h") + " (Alt+Shift+Y)", onclick: (ev) => decideApproval(ev, a, true, true) }, lbl(t("ap.session"), t("ap.session.short")), h("kbd", { text: "Alt+Shift+Y" }))] : []),
           h("button", { class: "btn small", type: "button", title: t("alert.deny_key"), onclick: (ev) => decideApproval(ev, a, false) }, t("ap.deny"), h("kbd", { text: "Alt+N" })),
-          h("button", { class: "btn small ghost", type: "button", onclick: () => setView("approvals") }, t("alert.details")),
+          h("button", { class: "btn small ghost band-more", type: "button", onclick: () => setView("approvals") }, t("alert.details")),
         );
       } else {
         for (const [label, fn] of b.btns || []) band.append(h("button", { class: "btn small", type: "button", onclick: fn }, label));
       }
       box.append(band);
+      fitBand(band);
     }
     S.hasAlert = !!b;
     renderTip();
   }
+  // 승인 막대: 높이는 34px로 고정이므로(위 주석) 줄을 늘리지 않고, 요청 내용 폭이 BAND_MIN 이상이 될 때까지
+  // 단계별로 줄인다. 1: 단축키 표시 숨김 2: "이 세션 동안 허용"을 짧은 라벨로, [상세 정보] 숨김(요청 내용 클릭으로 대신)
+  // 3: 남은 시간을 짧게. 막대 실제 폭은 ResizeObserver로 따라간다.
+  const BAND_MIN = 160;
+  const cdText = (s, short) => "⏱ " + (short ? t("alert.approval_left.short", { s }) : t("alert.approval_left", { s }));
+  function fitBand(band) {
+    if (!band || !band.classList.contains("ap-band") || !band.isConnected) return;
+    const bt = band.querySelector(".band-t");
+    const cd = band.querySelector(".band-cd");
+    if (!band.clientWidth) return; // 화면에 그려지지 않았을 때는 다음 크기 변경(ResizeObserver) 때 맞춘다
+    for (let lvl = 0; lvl <= 3; lvl++) {
+      band.classList.toggle("c1", lvl >= 1);
+      band.classList.toggle("c2", lvl >= 2);
+      band.classList.toggle("c3", lvl >= 3);
+      if (cd) cd.textContent = cdText(Math.max(0, Math.round((Number(cd.dataset.exp) - Date.now()) / 1000)), lvl >= 3);
+      if (bt.getBoundingClientRect().width >= BAND_MIN) break;
+    }
+  }
+  new ResizeObserver(() => fitBand(document.querySelector("#alerts .band.ap-band"))).observe(document.getElementById("alerts"));
   // 승인 대기가 있으면 남은 시간을 1초마다 다시 그린다.
   // 버튼을 다시 만들지 않고 글자만 바꾼다(누르는 도중에 버튼이 바뀌면 클릭이 사라진다).
   setInterval(() => {
     for (const el of document.querySelectorAll("[data-exp]")) {
       const left = Math.max(0, Math.round((Number(el.dataset.exp) - Date.now()) / 1000));
-      el.textContent = el.classList.contains("band-cd") ? "⏱ " + t("alert.approval_left", { s: left }) : t("ap.expires", { s: left });
+      if (el.classList.contains("band-cd")) {
+        el.textContent = cdText(left, !!el.closest(".band.c3"));
+        el.title = t("alert.approval_left", { s: left });
+      } else el.textContent = t("ap.expires", { s: left });
     }
   }, 1000);
 
@@ -1743,7 +1884,7 @@
     const box = h(
       "div",
       { class: "usc", title: u && u.updated_ms ? usageAgo(u.updated_ms) : "" },
-      h("div", { class: "usc-h" }, h("b", { text: name }), resetW && !resetW.done && u.primary && u.primary.resets_at ? h("span", { class: "muted tiny", text: shortReset(u.primary) }) : null),
+      h("div", { class: "usc-h" }, h("b", { text: name }), resetW && !resetW.done && u.primary && u.primary.resets_at ? h("span", { class: "muted tiny", text: shortReset(u.primary), title: shortReset(u.primary) }) : null),
     );
     if (!u || (!u.primary && !u.secondary)) {
       box.append(h("div", { class: "muted small", text: emptyText }));
@@ -2109,8 +2250,8 @@
           h("span", { class: "kdot " + (KIND_CLASS[p.agent.kind] || "k-other"), "aria-hidden": "true" }),
           h("b", { text: agentLabel(p) }),
           h("span", { class: "ph-st st-" + st, text: t("state." + st) }),
-          ps && ps.title ? h("span", { class: "muted small ell", text: ps.title }) : null,
-          ps && ps.msg ? h("span", { class: "muted small ell", text: ps.msg }) : null,
+          ps && ps.title ? h("span", { class: "muted small ell", text: ps.title, title: ps.title }) : null,
+          ps && ps.msg ? h("span", { class: "muted small ell", text: ps.msg, title: ps.msg }) : null,
           h("span", { class: "grow" }),
           progBar(ps),
           ps ? h("span", { class: "chip", title: t("ps.h"), text: "7501" }) : null,
@@ -2171,7 +2312,7 @@
       return x;
     };
     const aps = (S.approvals || []).slice(0, 6).map((a) =>
-      h("button", { class: "kb-card warn", type: "button", onclick: () => setView("approvals") }, h("div", { class: "kb-t", text: callerName(a.caller) + " · " + actionName(a.action) }), h("div", { class: "muted tiny ell", text: oneLine(a.detail || "", 80) })),
+      h("button", { class: "kb-card warn", type: "button", onclick: () => setView("approvals") }, h("div", { class: "kb-t", text: callerName(a.caller) + " · " + actionName(a.action) }), h("div", { class: "muted tiny ell", text: oneLine(a.detail || "", 80), title: a.detail || "" })),
     );
     const blk = ((c && c.tools) || [])
       .filter((tc) => (tc.decision || "").endsWith("deny") || tc.would_block)
@@ -2195,7 +2336,7 @@
     }
     const day = Date.now() - 86400e3;
     for (const e of ((c && c.events) || []).filter((e) => e.severity === "critical" && e.ts_ms >= day).slice(-4).reverse()) {
-      notes.push(h("div", { class: "kb-card bad" }, h("div", { class: "kb-t", text: e.kind }), h("div", { class: "muted tiny ell", text: fmtTime(e.ts_ms) + " · " + oneLine(e.detail || "", 70) })));
+      notes.push(h("div", { class: "kb-card bad" }, h("div", { class: "kb-t", text: e.kind }), h("div", { class: "muted tiny ell", text: fmtTime(e.ts_ms) + " · " + oneLine(e.detail || "", 70), title: fmtTime(e.ts_ms) + " · " + (e.detail || "") })));
     }
     b.append(h("div", { class: "kb-cols" }, col(t("bd.col.approvals", { n: aps.length }), aps, t("bd.none")), col(t("bd.col.blocked", { n: blk.length }), blk, t("bd.none")), col(t("bd.col.alerts", { n: notes.length }), notes, t("bd.none"))));
     return b;
