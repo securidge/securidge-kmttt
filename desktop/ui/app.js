@@ -1992,6 +1992,8 @@
     return 10 * p;
   }
 
+  // 토큰 패널은 탭 줄 바로 아래에 겹친다. 탭 줄 높이(글꼴·UI 배율에 따라 바뀜)를 CSS 변수로 따라간다.
+  new ResizeObserver(() => $("#center").style.setProperty("--tabs-h", $("#viewtabs").offsetHeight + "px")).observe(document.getElementById("viewtabs"));
   function renderTokens() {
     const panel = $("#tokpanel");
     if (!S.tokOpen) {
@@ -2008,7 +2010,6 @@
         if (c) c.focus();
       }
     });
-    panel.style.top = $("#viewtabs").offsetHeight + "px";
     const data = (S.tokens && S.tokens.panes) || [];
     const now = (S.tokens && S.tokens.now_ms) || Date.now();
     const byPane = new Map(data.map((d) => [d.pane, d]));
