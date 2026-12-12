@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.3 — 2026-12-12
+
+- 보안: 충돌 레이더가 에이전트 작업 폴더에서 git을 실행할 때 저장소 설정(`.git/config`의 `core.fsmonitor`, `.gitattributes`의 clean 필터)에 적힌 프로그램을 실행할 수 있던 문제를 고쳤습니다. 레이더는 서버 권한(격리 밖)으로 30초마다 돌기 때문에, 이 설정을 바꾼 에이전트가 격리·행동 정책·승인을 거치지 않고 명령을 실행할 수 있었습니다. 이제 fsmonitor를 끄고 `git status` 대신 필터를 부르지 않는 명령으로 바뀐 파일을 모읍니다 / Security: the conflict radar could run programs named in repository config (`core.fsmonitor` in `.git/config`, clean filters in `.gitattributes`) when it ran git in an agent's folder. The radar runs with server rights (outside the sandbox) every 30 seconds, so an agent that changed this config could run commands without isolation, the action policy or approvals. fsmonitor is now off and changed files are collected without `git status`, using commands that do not run filters
+- 창 머리·상태 줄·사이드바의 에이전트 상태(작업 중·입력 대기·유휴)가 화면 추정이 잠깐 바뀔 때마다 빠르게 깜박이던 문제를 고쳤습니다. 새 상태가 2초 이어질 때만 바뀝니다 / Agent states in pane headers, the status bar and the sidebar (working, waiting for input, idle) no longer flicker when the screen-based guess changes for a moment; a new state shows once it has lasted 2 seconds
+
+자세한 내용은 [릴리스 노트](docs/releases/v1.5.3.md)를 보세요. See the [release notes](docs/releases/v1.5.3.md).
+
 ## 1.5.2 — 2026-12-12
 
 - Windows에서 KMttt가 백그라운드로 실행하는 git 등 콘솔 프로그램 때문에 30초마다 cmd 창이 깜박이던 문제를 고쳤습니다(충돌 레이더, 작업 넘기기, worktree, 계정 프로필 훅 설치, 플러그인, ssh 원격 연결) / Fixed cmd windows flashing every 30 seconds on Windows when KMttt ran git and other console programs in the background (conflict radar, handoff, worktrees, account profile hook install, plugins, ssh remote connections)
