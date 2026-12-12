@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.1 — 2026-12-12
 
 - 승인 알림 막대에 "null" 글자가 보이던 문제를 고쳤습니다 / Fixed a stray "null" label in the approval banner
 - 좁은 창 머리에서 에이전트 이름이 밀려 잘리던 문제와 충돌 카드의 창 버튼 이름을 고쳤습니다 / Pane headers keep the agent name visible when space is tight; conflict cards name panes by agent
@@ -14,6 +14,8 @@
 - 명령 팔레트에서 창(에이전트 이름·종류·워크스페이스)과 워크스페이스를 찾아 바로 이동합니다 / The command palette also finds panes (by agent name, kind or workspace) and workspaces and jumps to them
 - 다음 대기 에이전트로 이동(Ctrl+Shift+J): 입력이나 승인을 기다리는 창을 차례로 돕니다. 상태 줄의 대기 칩도 같은 순서로 이동하고, 승인을 요청한 창도 대기로 셉니다 / Go to the next waiting agent (Ctrl+Shift+J) cycles through panes waiting for input or approval; the status bar waiting chip uses the same order and counts panes with a pending approval request
 - 입력칸 테두리·창 외곽선·창 구분선을 배경과 3:1 이상으로, 입력 안내 글자와 작은 글자를 4.5:1·12px 이상으로, 작은 버튼의 클릭 영역을 24px 이상으로 맞췄습니다(창 머리는 높이가 터미널 한 줄이라 폭만) / Input borders, pane outlines and dividers reach 3:1 against the background, placeholders and small text reach 4.5:1 and 12px, and small buttons get a 24px target (pane header buttons in width only, as the header is one terminal row tall)
+
+자세한 내용은 [릴리스 노트](docs/releases/v1.5.1.md)를 보세요. See the [release notes](docs/releases/v1.5.1.md).
 
 ## 1.5.0 — 2026-12-11
 

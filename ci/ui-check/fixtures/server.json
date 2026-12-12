@@ -14,14 +14,14 @@
         "blocked_calls": 0,
         "cols": 80,
         "command": "powershell.exe",
-        "cpu": 0,
+        "cpu": 14.285978317260742,
         "cwd": "~/work/kmttt-web",
         "egress_locked": false,
         "exited": null,
         "id": "w1:p1",
         "last_line": "max-count=200 -- crates/kmttt-server/src/rpc.rs desktop/ui/app.js'",
         "learning": false,
-        "mem_bytes": 99262464,
+        "mem_bytes": 99897344,
         "pid": 4242,
         "procs": 2,
         "rows": 23,
@@ -43,7 +43,7 @@
         "id": "w1:p2",
         "last_line": "PS ~/work/kmttt-web>",
         "learning": false,
-        "mem_bytes": 75882496,
+        "mem_bytes": 75841536,
         "pid": 4242,
         "procs": 1,
         "rows": 23,
@@ -65,7 +65,7 @@
         "id": "w1:p3",
         "last_line": "PS ~/work/kmttt-web>",
         "learning": false,
-        "mem_bytes": 75747328,
+        "mem_bytes": 75878400,
         "pid": 4242,
         "procs": 1,
         "rows": 22,
@@ -87,7 +87,7 @@
         "id": "w1:p4",
         "last_line": "PS ~/work/kmttt-web>",
         "learning": false,
-        "mem_bytes": 75612160,
+        "mem_bytes": 75931648,
         "pid": 4242,
         "procs": 1,
         "rows": 22,
@@ -153,11 +153,11 @@
       "action": "pane.run",
       "caller": "w1:p1",
       "detail": "echo uicheck; git log --oneline --decorate --graph --all --max-count=200 -- crates/kmttt-server/src/rpc.rs desktop/ui/app.js",
-      "expires_ms": 1797033572822,
+      "expires_ms": 1797037640722,
       "id": 1,
       "session_ok": true,
       "target": "w1:p2",
-      "ts_ms": 1797033452822
+      "ts_ms": 1797037520722
     }
   ],
   "grants": [],
@@ -176,11 +176,11 @@
         "action": "pane.run",
         "caller": "w1:p1",
         "detail": "echo uicheck; git log --oneline --decorate --graph --all --max-count=200 -- crates/kmttt-server/src/rpc.rs desktop/ui/app.js",
-        "expires_ms": 1797033572822,
+        "expires_ms": 1797037640722,
         "id": 1,
         "session_ok": true,
         "target": "w1:p2",
-        "ts_ms": 1797033452822
+        "ts_ms": 1797037520722
       }
     ],
     "blocked_today": 0,
@@ -199,11 +199,11 @@
     ],
     "integrity": {
       "detail": "1 records, 0 checkpoints, 1 unsigned at tail",
-      "key_fingerprint": "2ea3c245ef6cbb3f",
+      "key_fingerprint": "3c66ab60c75bb40b",
       "last_checkpoint_ms": null,
       "level": "metadata",
       "ok": true,
-      "records": 19
+      "records": 18
     },
     "machine": "build-host",
     "panes": [
@@ -212,14 +212,14 @@
         "blocked_calls": 0,
         "cols": 80,
         "command": "powershell.exe",
-        "cpu": 0,
+        "cpu": 14.285978317260742,
         "cwd": "~/work/kmttt-web",
         "egress_locked": false,
         "exited": null,
         "id": "w1:p1",
         "last_line": "max-count=200 -- crates/kmttt-server/src/rpc.rs desktop/ui/app.js'",
         "learning": false,
-        "mem_bytes": 99262464,
+        "mem_bytes": 99897344,
         "pid": 4242,
         "procs": 2,
         "rows": 23,
@@ -241,7 +241,7 @@
         "id": "w1:p2",
         "last_line": "PS ~/work/kmttt-web>",
         "learning": false,
-        "mem_bytes": 75882496,
+        "mem_bytes": 75841536,
         "pid": 4242,
         "procs": 1,
         "rows": 23,
@@ -263,7 +263,7 @@
         "id": "w1:p3",
         "last_line": "PS ~/work/kmttt-web>",
         "learning": false,
-        "mem_bytes": 75747328,
+        "mem_bytes": 75878400,
         "pid": 4242,
         "procs": 1,
         "rows": 22,
@@ -285,7 +285,7 @@
         "id": "w1:p4",
         "last_line": "PS ~/work/kmttt-web>",
         "learning": false,
-        "mem_bytes": 75612160,
+        "mem_bytes": 75931648,
         "pid": 4242,
         "procs": 1,
         "rows": 22,
@@ -297,16 +297,16 @@
       }
     ],
     "posture": {
-      "baseline_ms": 1797033452278,
+      "baseline_ms": 1797037520112,
       "changes": [],
-      "checked_ms": 1797033452278,
+      "checked_ms": 1797037520112,
       "findings": [],
       "items": 463
     },
     "session": "uicheck",
     "tools": [],
-    "ts_ms": 1797033459519,
-    "version": "1.5.0",
+    "ts_ms": 1797037521901,
+    "version": "1.5.1",
     "would_block_today": 0
   },
   "policy": {
@@ -359,8 +359,8 @@
     "pid": 4242,
     "protocol": 1,
     "session": "uicheck",
-    "uptime_secs": 8,
-    "version": "1.5.0"
+    "uptime_secs": 3,
+    "version": "1.5.1"
   },
   "accounts": [
     {

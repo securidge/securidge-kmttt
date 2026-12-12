@@ -70,7 +70,7 @@
   // ── 터미널 내용(스크린숏이 비어 보이지 않게 몇 줄) ──
   const SAMPLE = {
     "w1:p1": "\x1b[1m● cc-frontend\x1b[0m  desktop/ui/app.js\r\n  Edit renderAlerts(): keep the band at 34px\r\n\r\n\x1b[33m? Allow Bash: npm run lint -- --fix\x1b[0m\r\n  1. Yes   2. No\r\n",
-    "w1:p2": "$ cargo test --workspace\r\n   Compiling kmttt-server v1.5.0\r\n    Finished test profile in 41.2s\r\n     Running unittests src/lib.rs\r\ntest rpc::tests::approval_roundtrip ... ok\r\n",
+    "w1:p2": "$ cargo test --workspace\r\n   Compiling kmttt-server v1.5.1\r\n    Finished test profile in 41.2s\r\n     Running unittests src/lib.rs\r\ntest rpc::tests::approval_roundtrip ... ok\r\n",
     "w1:p3": "\x1b[1m● cc-reviewer\x1b[0m  reviewing styles.css\r\n  The pane head should keep close/zoom visible.\r\n",
     "w1:p4": "codex-docs> docs/USER_GUIDE.md is up to date.\r\n> ",
   };

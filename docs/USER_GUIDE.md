@@ -56,26 +56,36 @@ Double-click **KMttt Desktop**. The server starts by itself and a four-step setu
 
 ## 3. A tour of the window
 
-![Main window: workspace list, AI usage, three agent panes and the approval banner](images/desktop/main.png)
+![Main window: workspace list, AI usage, four agent panes and the approval banner](images/desktop/main.png)
 
 | Where | Name | What it does |
 | --- | --- | --- |
 | Top | Menu | File · Workspace · Panes · AI agents · Security · View · Settings · Help. Every feature is here. |
 | Below it | Toolbar | [Launch agent] [Workspace] [Tab] [Split left/right] [Split top/bottom] (icons), and on the right [Command palette] [? Guide] [⚙ Settings] |
-| Top banner | Alerts | What needs you now: approval requests, agents waiting for input, low remaining usage, a lost connection. For an approval request it shows the seconds left before automatic denial and [Allow once] (Alt+Y) [Deny] (Alt+N) [Details]. |
+| Top banner | Alerts | What needs you now: approval requests, agents waiting for input, low remaining usage, a lost connection. For an approval request it shows the seconds left before automatic denial and [Allow once] (Alt+Y) [Deny] (Alt+N) [Details]. In a narrow window the shortcut hints hide, button labels get shorter, and clicking the request text opens the Approvals tab. |
 | 💡 line | Suggested next step | When there is no alert, a one-line hint for the current situation with a button to act on it (for example "This workspace has no AI agent" → [Launch agent]). ✕ hides it. |
 | Top left | Workspaces | Your projects. Click to switch; right-click to rename or close. |
 | Bottom left | AI usage | How much Claude and Codex usage is left and **when it resets**, with [Show current token usage] below ([section 7](#7-ai-usage-what-is-left-and-when-it-resets)). Collapse the sidebar with « or Ctrl+B. |
 | Center | View tabs | Terminal · Control center · Approvals · Audit log |
 | Above the panes | Tabs and pane info | The workspace's tabs, the selected pane's program and isolation level, pane buttons (split, enlarge, close) |
-| Top of each pane | Pane title row | Name, kind and state of the pane, its protection status (**Protection: full, partial or none**; click for the reasons), account (👤), progress reported by the agent (▶), file conflicts (⚠ Conflict), and split, enlarge and close buttons. The server leaves one row for it so it never covers terminal text. |
-| Bottom | Status bar | Left: credit (Kwangmo Kim · non-commercial personal project). Middle: how many agents are working, waiting for you and idle (click to go there). Right: connection, isolation level, version |
+| Top of each pane | Pane title row | Name, kind and state of the pane, its protection status (**Protection: full, partial or none**; click for the reasons), account (👤), progress reported by the agent (▶), file conflicts (⚠ Conflict), and split, enlarge, ⋯ and close buttons. When the pane is narrow, indicators fold to icons by priority or move into the **⋯ menu**, and the enlarge, ⋯ and close buttons always stay. The server leaves one row for it so it never covers terminal text. |
+| Bottom | Status bar | Left: credit (Kwangmo Kim · non-commercial personal project). Middle: how many panes are waiting for you, working and idle (the waiting chip cycles through the waiting panes, the others go to the first pane in that state). Right: connection, isolation level, version. In a narrow window the credit and connection details get shorter and the waiting chip always stays. |
 
 When there is no alert, the same row shows a **💡 Suggested next step** line.
 
 ![💡 Suggested next step line: suggests Launch agent in a workspace without agents](images/desktop/tip.png)
 
-Press **[? Guide]** (F1) for getting started, how-tos, shortcuts, a glossary, and about/uninstall. If you know what you want to do but not where it is, press **[Command palette]** (Ctrl+Shift+P) and type "split", "approve", "usage", …
+Press **[? Guide]** (F1) for getting started, how-tos, shortcuts, a glossary, and about/uninstall. If you know what you want to do but not where it is, press **[Command palette]** (Ctrl+Shift+P) and type "split", "approve", "usage", … Type an agent name or kind, or a workspace name ("cc-1", "codex"), to jump straight to that pane or workspace.
+
+![Command palette: panes found with "codex" (agent name, kind and workspace) and commands](images/desktop/palette.png)
+
+When several agents wait for input or approval, **[Go to the next waiting agent]** (Ctrl+Shift+J) or the **Waiting for you** chip in the status bar visits them one by one.
+
+If a narrow pane header cannot show all its indicators, press **⋯**. The folded indicators (protection, session flow, …) come first, followed by the same items as the pane's right-click menu.
+
+![The ⋯ menu of a narrow pane header: folded protection and session flow indicators and the pane menu](images/desktop/pane-menu.png)
+
+If menu, banner and dialog text is too small, raise **Interface text size** (90-150%) in the View menu or Settings > General. It is separate from the terminal font size (Ctrl+= / Ctrl+-).
 
 ![Guide — how do I](images/desktop/guide-tasks.png)
 
@@ -155,7 +165,7 @@ Accounts change only when you choose. KMttt never switches accounts by itself, f
 
 When an agent in one pane tries to run a command in, type into, or read **another pane**, KMttt asks a person first. This stops an agent that was tricked by a prompt injection from tampering with your other work.
 
-When a request arrives, the **approval banner** at the top of the window shows it right away, with the time left before it is denied and the buttons to answer.
+When a request arrives, the **approval banner** at the top of the window shows it right away, with the time left before it is denied and the buttons to answer. The banner keeps the same height; in a narrow window it keeps the request text visible by hiding the shortcut hints, shortening [Allow for this session] to [Session] and replacing [Details] with a click on the request text, which opens the Approvals tab. Hover a button to see its shortcut.
 
 ![Approval banner: time left, Allow once Alt+Y, Allow for this session Alt+Shift+Y, Deny Alt+N, Details](images/desktop/approval-banner.png)
 
@@ -274,7 +284,7 @@ At the top of the audit log you can filter by severity (info, warning, critical)
 
 | Tab | What you can change |
 | --- | --- |
-| General | Language, theme, font size, default shell, screen-sharing mode, restoring some pane text after a restart |
+| General | Language, theme, terminal font size, interface text size (UI scale 90-150%), default shell, screen-sharing mode, restoring some pane text after a restart |
 | Security policy | Allow / Ask / Deny for agents sending prompts to each other, running commands in other panes, reading other panes, creating panes; approval timeout; calls per minute; extra rules |
 | Isolation | Default isolation level for new panes, allowed domains and ports, memory and process limits |
 | Audit log & masking | Log level (full / metadata / off), encryption, copies to another file or syslog |
@@ -336,7 +346,8 @@ The Agent Action Policy Engine checks each tool call that Claude Code or Codex r
 | Terminal / Control center / Approvals / Audit log | Ctrl+Shift+E / O / Y / L |
 | Next / previous workspace | Ctrl+Shift+PageDown / PageUp |
 | Settings / Guide / Command palette | Ctrl+, / F1 / Ctrl+Shift+P |
-| Larger / smaller text | Ctrl+= / Ctrl+- |
+| Go to the next waiting agent | Ctrl+Shift+J |
+| Larger / smaller terminal text | Ctrl+= / Ctrl+- |
 
 On macOS use ⌘ instead of Ctrl.
 

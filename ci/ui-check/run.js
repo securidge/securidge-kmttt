@@ -63,7 +63,7 @@ const WIDE = ["main", "pane-head-300", "settings-general", "palette", "view-cont
 const ELLIPSIS_ALLOW = [
   // 이름·경로·요약처럼 끝까지 안 보여도 title로 볼 수 있는 것들
   ".sb-name", ".sb-agent", ".ph-name", ".ph-kind", ".pb-name", ".wstab span", ".band-t", ".tip-t", ".us-chip", ".usc-h .tiny",
-  ".card-h", ".ell", ".tp-name", "td.sum", ".lastline", ".kb-t", "#conn", "#credit", ".ph-ps", ".chip", ".rail-ws",
+  ".card-h", ".ell", ".tp-name", "td.sum", ".lastline", ".kb-t", "#conn", "#credit", ".ph-ps", ".chip", ".rail-ws", ".sb-new", ".pal-label",
 ];
 
 function initScript(scen, wide) {
@@ -226,7 +226,7 @@ async function docShots(browser) {
     { file: "approval-banner.png", sc: "main", clip: "#alerts .band" },
     { file: "overview.png", sc: "view-control" },
     { file: "tokens.png", sc: "tokens" },
-    { file: "pane-menu.png", sc: "pane-head-420", act: async (page) => page.locator('.pane[data-pane="w1:p1"] .ph-more').click() },
+    { file: "pane-menu.png", sc: "pane-head-300", act: async (page) => page.locator('.pane[data-pane="w1:p1"] .ph-more').click() },
     { file: "palette.png", sc: "palette", act: async (page) => page.keyboard.type("codex") },
   ];
   for (const s of list) {

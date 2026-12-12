@@ -18,6 +18,8 @@ If KMttt helps you, consider [sponsoring its development](https://github.com/spo
 
 **Working with several agents (1.5.0).** The Control tab opens with an agent work board (each pane's state and the progress the agent itself reports over OSC 7501, plus Claude Code agent team task lists as a read-only board) next to a security board. A conflict radar warns when two agents change the same file across worktrees. Each pane can run its agent under its own account profile, and when one vendor's usage limit runs low you can hand the work to another vendor's agent with an editable summary. Switching and handoffs only happen when you choose them.
 
+**Desktop screen (1.5.1).** Narrow windows keep the approval request text, the pane close and enlarge buttons and the waiting-agents chip visible (pane header indicators fold into a new ⋯ menu). New: interface text size 90-150% separate from the terminal font, the command palette jumps to panes and workspaces by name, and Ctrl+Shift+J goes to the next agent waiting for input or approval.
+
 **Agent awareness.** Five states (`working`, `blocked`, `done`, `idle`, `unknown`), worked out from the foreground process and the bottom of the screen using TOML manifests that you can replace. Hook signals override screen guesses. `kmttt agent explain` shows the evidence behind a state.
 
 **Security controls**
@@ -49,7 +51,7 @@ If you would rather click than learn key bindings, use **KMttt Desktop**. It is 
 
 **→ Full instructions: [KMttt Desktop user guide](docs/USER_GUIDE.md)** (install, tour, approvals, AI usage, settings, shortcuts, glossary, troubleshooting, uninstall)
 
-![KMttt Desktop main window: workspace list, AI usage, three agent panes and the approval banner](docs/images/desktop/main.png)
+![KMttt Desktop main window: workspace list, AI usage, four agent panes and the approval banner](docs/images/desktop/main.png)
 
 Each pane header shows the agent state plus its protection status (Protection: full, partial or none), account (👤), the progress the agent reports (▶), and file conflicts with other agents (⚠). The **Control center** tab shows the agent work board and the security board on one screen.
 
