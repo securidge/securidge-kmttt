@@ -1181,7 +1181,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -1213,7 +1213,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-core"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "dirs",
@@ -1228,7 +1228,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-detect"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "kmttt-proto",
@@ -1239,7 +1239,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-ledger"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1257,7 +1257,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-policy"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "regex",
@@ -1271,7 +1271,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-proto"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1283,7 +1283,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-pty"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "libc",
@@ -1296,7 +1296,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-redact"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "hex",
  "regex",
@@ -1307,7 +1307,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-sandbox"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "landlock",
@@ -1319,7 +1319,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-server"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "kmttt-core",
@@ -1346,7 +1346,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-term"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "regex",
  "serde",
@@ -1355,7 +1355,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-tui"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "kmttt-core",
@@ -1369,7 +1369,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-web"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "axum",

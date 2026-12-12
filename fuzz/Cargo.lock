@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-core"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "dirs",
@@ -267,7 +267,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-policy"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "regex",
@@ -281,7 +281,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-proto"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "base64",
@@ -293,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-redact"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "hex",
  "regex",
@@ -304,7 +304,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-sandbox"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "anyhow",
  "landlock",
@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "kmttt-term"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "regex",
  "serde",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.2 — 2026-12-12
+
+- Windows에서 KMttt가 백그라운드로 실행하는 git 등 콘솔 프로그램 때문에 30초마다 cmd 창이 깜박이던 문제를 고쳤습니다(충돌 레이더, 작업 넘기기, worktree, 계정 프로필 훅 설치, 플러그인, ssh 원격 연결) / Fixed cmd windows flashing every 30 seconds on Windows when KMttt ran git and other console programs in the background (conflict radar, handoff, worktrees, account profile hook install, plugins, ssh remote connections)
+
+자세한 내용은 [릴리스 노트](docs/releases/v1.5.2.md)를 보세요. See the [release notes](docs/releases/v1.5.2.md).
+
 ## 1.5.1 — 2026-12-12
 
 - 승인 알림 막대에 "null" 글자가 보이던 문제를 고쳤습니다 / Fixed a stray "null" label in the approval banner
