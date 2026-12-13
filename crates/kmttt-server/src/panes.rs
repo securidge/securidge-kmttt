@@ -170,8 +170,13 @@ impl Server {
             .and_then(kmttt_pty::reaper::PaneJob::attach)
             .map(Arc::new);
         if let Some(cmd) = &np.command {
-            // Job에 먼저 넣어 즉시 실행되는 명령의 자손도 같은 수명을 갖게 한다.
-            pty.write(format!("{cmd}\r").as_bytes())?;
+            // Job에 먼저 넣은 뒤(자손도 같은 수명), 셸이 준비되면 입력한다.
+            let server = self.clone();
+            let (pid, line) = (id.to_string(), format!("{cmd}\r"));
+            tokio::spawn(async move {
+                server.wait_shell_ready(&pid).await;
+                let _ = server.write_pane(&pid, line.as_bytes());
+            });
         }
         let pane = Pane {
             job,
@@ -200,6 +205,8 @@ impl Server {
             learn_session: format!("{id}@{}", crate::now_ms_pub()),
             proj_applied: None,
             account: None,
+            backend: None,
+            born: Instant::now(),
             usage: (0.0, 0, 0),
             hook_at: None,
             fg: None,
@@ -562,6 +569,23 @@ impl Server {
         self.push_snapshot(false);
     }
 
+    /// 셸이 입력을 받을 준비가 될 때까지 기다린다. 첫 출력(프롬프트)이 나온 뒤 0.3초 조용하면 준비로
+    /// 본다. 오래된 창은 바로 돌아오고, 아무것도 출력하지 않는 셸이면 최대 8초 뒤 그냥 돌아온다.
+    pub async fn wait_shell_ready(&self, id: &str) {
+        let start = Instant::now();
+        loop {
+            let ready = {
+                let Ok(st) = self.st.lock() else { return };
+                let Some(p) = st.panes.get(id) else { return };
+                shell_ready(p.born.elapsed(), p.last_output.map(|t| t.elapsed()))
+            };
+            if ready || start.elapsed() > std::time::Duration::from_secs(8) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+
     /// pane에 입력을 쓴다.
     pub fn write_pane(&self, id: &str, bytes: &[u8]) -> Result<()> {
         let st = self.st.lock().map_err(|_| anyhow!("lock"))?;
@@ -609,8 +633,36 @@ impl Server {
     }
 }
 
+/// 셸 준비 판정: 출력이 한 번이라도 있었고 0.3초 조용하면 준비. 출력이 없어도 창이 오래됐으면 준비.
+fn shell_ready(age: std::time::Duration, quiet: Option<std::time::Duration>) -> bool {
+    use std::time::Duration;
+    match quiet {
+        Some(q) => q >= Duration::from_millis(300),
+        None => age >= Duration::from_secs(8),
+    }
+}
+
 fn dirs_home() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
+}
+
+#[cfg(test)]
+mod ready_tests {
+    use super::shell_ready;
+    use std::time::Duration;
+
+    #[test]
+    fn waits_for_prompt_then_quiet() {
+        let ms = Duration::from_millis;
+        // 막 만든 창: 아직 출력 없음 → 기다림
+        assert!(!shell_ready(ms(100), None));
+        // 프롬프트를 찍는 중 → 기다림
+        assert!(!shell_ready(ms(900), Some(ms(50))));
+        // 프롬프트 뒤 조용함 → 준비
+        assert!(shell_ready(ms(900), Some(ms(400))));
+        // 출력 없는 셸이라도 오래되면 준비
+        assert!(shell_ready(Duration::from_secs(9), None));
+    }
 }

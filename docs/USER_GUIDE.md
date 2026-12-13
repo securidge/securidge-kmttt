@@ -52,7 +52,7 @@ Double-click **KMttt Desktop**. The server starts by itself and a four-step setu
 1. **Language** — Korean or English. The notice at the top says this is a non-commercial personal project.
 2. **Isolation level** — how much of this computer an agent can reach. The table shows what each level actually blocks on this computer (see [Isolation levels](#isolation-levels)).
 3. **Project folder** — the first terminal pane opens there.
-4. **First AI agent** — pick an installed agent to start it now, or Skip.
+4. **First AI agent** — Claude Code (or Codex, if Claude Code is not installed) is already selected. Click [Done] and KMttt types its command (`claude`, `codex`) into the new pane as soon as the shell prompt appears. Skip if you want an empty shell.
 
 ## 3. A tour of the window
 
@@ -94,7 +94,7 @@ If menu, banner and dialog text is too small, raise **Interface text size** (90-
 | To do this | Do this | Shortcut |
 | --- | --- | --- |
 | Open a project | [+ New workspace] → [Browse…] → pick an isolation level → [Create] | Ctrl+Shift+N |
-| Launch an agent | [Launch agent] → pick the agent → name → [Start] | Ctrl+Shift+A |
+| Launch an agent | Shell pane header [▶ Claude] / [▶ Codex], or [Launch agent] → pick the agent → [Start] | Ctrl+Shift+A |
 | Split the screen | [Split left/right] / [Split top/bottom], or right-click a pane | Alt+Shift+= / Alt+Shift+- |
 | Resize panes | Drag the line between two panes (double-click to split evenly) | Ctrl+Alt+= / Ctrl+Alt+- |
 | Make all panes the same size | [Pane] menu or right-click a pane | Ctrl+Alt+0 |
@@ -118,7 +118,9 @@ On Windows, when a pane closes, its shell exits or you quit KMttt, all of that p
 
 ![Launch agent dialog: agent, name, account, where to start](images/desktop/launch.png)
 
-- **Start**: [Launch agent], choose the agent, name, account and where to start, then [Start]. The program must be installed (Claude Code needs the `claude` command). "In a new pane to the right" splits the screen and starts it there.
+- **Start with one click**: a pane that only has a shell shows **[▶ Claude]** and **[▶ Codex]** in its header. Click one and KMttt waits for the shell prompt, then types `claude` or `codex` for you. **New workspace** also has *Start an agent right away* (Claude Code by default; choose *None (shell only)* for an empty shell).
+- **Start with options**: [Launch agent] (shortcut Ctrl+Shift+A) or the header's [Other…] lets you pick another agent, a local model, and under *Name and account* the agent name and account profile. The program must be installed (Claude Code needs the `claude` command). "In a new pane to the right" splits the screen and starts it there.
+- **Launch options**: Settings > Agents adds options to the `claude` / `codex` command. *Start without approvals (risky)* adds `--dangerously-skip-permissions` (Claude Code) or `--yolo` (Codex, the same as `--dangerously-bypass-approvals-and-sandbox`). It is off by default. With it on, the agent no longer asks you before editing files or running commands, and Codex also turns off its own sandbox; KMttt hooks, the action policy and isolation profiles still apply. KMttt asks again before saving it and records it in the audit log.
 - **Talk to it**: click its pane and type. From another view, use [✉ Send prompt].
   - If the agent is waiting on a question or menu, Send prompt refuses, because your text would become the answer (a menu choice). Go to its pane and answer it yourself.
 - **States**: shown in the sidebar, the pane info line and the Control center.
@@ -148,6 +150,17 @@ Chaining runs only the native executable whose path was resolved and registered 
 Run `kmttt integration uninstall codex` to remove the integration and restore the saved notifier. If you have replaced KMttt's installed `notify` yourself, removal leaves your current setting and the saved notifier unchanged.
 
 If an integration does not seem to work, run `kmttt integration status`. Each integration shows a reason code (`reason`) and a short explanation (`reason_text`): for example `config_unreadable` (the settings file cannot be read, such as a permissions problem), `config_invalid` (its contents are not valid), `notify_other_program` (Codex `notify` points at another program) or `chain_target_missing` (the program connected with `--chain` cannot be found). `ok` means it is working. The reason fields never include paths, program names or arguments.
+
+### Local models (Ollama, LM Studio, llama.cpp)
+
+KMttt can start Claude Code or Codex on a model server you already run on this PC. KMttt does not download or run models; it only connects.
+
+1. Start the server yourself (for example Ollama, LM Studio's server, `llama-server` or Strata).
+2. Open [Launch agent]. KMttt asks ports 11434 (Ollama), 1234 (LM Studio) and 8080 (llama.cpp and others) on 127.0.0.1 for their model lists. Found models appear under **Model** as `Local · model (server :port)`. If nothing is running the row is hidden. Other computers on the network are never searched; extra local ports can be added in Settings > Agents.
+3. Pick a model and [Start]. Claude Code gets `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and an empty `ANTHROPIC_API_KEY` for that one command only; Codex gets `-c model_provider…` overrides for that run only. Your `~/.claude` and `~/.codex` settings are not changed.
+4. The pane header shows **⌂ Local · model**. When two or more panes use the same server it shows ⚠: local servers usually answer one request at a time, so replies come in turn.
+
+Things to know: the first reply can take a minute or more because agents send long instructions first; quality and speed depend on your PC and model; Codex needs a server with the OpenAI Responses API (Ollama has it; check your server for others). A local model still edits files and runs commands, so the action policy and approvals apply the same way. `kmttt agent local` lists servers from the command line, and `kmttt agent start NAME --kind claude --local http://127.0.0.1:11434 --model MODEL` starts one.
 
 ### Account profiles per pane
 
@@ -252,7 +265,7 @@ No integration is needed for this usage display. KMttt reads the latest usage sa
 
 When a Claude Code or Codex usage limit drops to the handoff threshold (10% by default) and that agent is running, the alert bar shows **[Hand off]**. Change the threshold, or turn the suggestion off, with **[⇄ Handoff]** in the AI usage panel. You can also open it at any time with **[Hand off]** there.
 
-1. Choose **From pane** (the agent that is running out) and **To pane**. Only panes running another vendor's agent are listed; you can also start a new one in the same folder. Panes with the same vendor under another account are never offered.
+1. Choose **From pane** (the agent that is running out) and **To pane**. Panes running another vendor's agent and panes running on a local model are listed; you can also start a new agent in the same folder, on the cloud or on a local model that is running. Cloud panes of the same vendor under another account are never offered.
 2. KMttt drafts a **work summary**: folder, branch, changed files, recent tool calls, open team tasks and the last lines of the terminal. Secrets are masked. Edit it as you like.
 3. Click **[Confirm and hand off]**. The summary is sent to the receiving agent as a prompt. The audit log records the handoff (which panes, how long) but not the text.
 
@@ -280,11 +293,12 @@ At the top of the audit log you can filter by severity (info, warning, critical)
 
 ## 9. Settings
 
-[⚙ Settings] (Ctrl+,) has six tabs. Saving reloads the server right away; if the server rejects the new settings, the file is restored and the reason is shown. **Changes that weaken security** (Ask → Allow, Restricted isolation → No isolation, a lower log level, new allowed domains) are listed in red and confirmed again.
+[⚙ Settings] (Ctrl+,) has seven tabs. Saving reloads the server right away; if the server rejects the new settings, the file is restored and the reason is shown. **Changes that weaken security** (Ask → Allow, Restricted isolation → No isolation, a lower log level, new allowed domains) are listed in red and confirmed again.
 
 | Tab | What you can change |
 | --- | --- |
 | General | Language, theme, terminal font size, interface text size (UI scale 90-150%), default shell, screen-sharing mode, restoring some pane text after a restart |
+| Agents | Options added to the `claude` / `codex` launch command, *Start without approvals (risky)*, local model server detection and extra local addresses |
 | Security policy | Allow / Ask / Deny for agents sending prompts to each other, running commands in other panes, reading other panes, creating panes; approval timeout; calls per minute; extra rules |
 | Isolation | Default isolation level for new panes, allowed domains and ports, memory and process limits |
 | Audit log & masking | Log level (full / metadata / off), encryption, copies to another file or syslog |

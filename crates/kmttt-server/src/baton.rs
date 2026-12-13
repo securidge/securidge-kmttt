@@ -172,24 +172,46 @@ impl Server {
         }))
     }
 
-    /// 넘길 수 있는 창인지: 보내는 창과 받는 창 모두 에이전트가 있고, 회사(종류)가 달라야 한다.
+    /// 넘길 수 있는 창인지: 보내는 창과 받는 창 모두 에이전트가 있고, "에이전트 + 백엔드"가 달라야 한다.
+    /// 같은 회사의 클라우드 창끼리는 넘기지 않는다(계정 돌려쓰기 방지). 클라우드 → 같은 에이전트의
+    /// 로컬 백엔드 창은 허용한다(사용 한도와 무관한 사용자 PC의 모델).
     pub fn baton_check(&self, from: &str, to: &str) -> Result<(String, String), String> {
         let st = self.st.lock().map_err(|_| "lock")?;
-        let kind = |id: &str| {
-            st.panes
-                .get(id)
-                .and_then(|p| p.agent.as_ref().map(|a| a.kind.clone()))
+        let side = |id: &str| {
+            st.panes.get(id).and_then(|p| {
+                p.agent
+                    .as_ref()
+                    .map(|a| (a.kind.clone(), p.backend.as_ref().map(|b| b.model.clone())))
+            })
         };
-        let a = kind(from).ok_or("the source pane has no agent")?;
-        let b = kind(to).ok_or("the target pane has no agent")?;
-        if a == b {
+        let a = side(from).ok_or("the source pane has no agent")?;
+        let b = side(to).ok_or("the target pane has no agent")?;
+        if !baton_allowed(&a, &b) {
             return Err(
-                "hand off to an agent from a different vendor; same-vendor panes are not offered"
+                "hand off to an agent from a different vendor or to a local-backend pane; same-vendor cloud panes are not offered"
                     .into(),
             );
         }
-        Ok((a, b))
+        Ok((label(&a), label(&b)))
     }
+}
+
+/// (에이전트 종류, 로컬 모델) 쌍.
+type Side = (String, Option<String>);
+
+fn label(s: &Side) -> String {
+    match &s.1 {
+        Some(m) => format!("{} (local {m})", s.0),
+        None => s.0.clone(),
+    }
+}
+
+/// 넘기기 허용 규칙: 종류가 다르거나, 받는 쪽이 로컬 백엔드이고 보내는 쪽과 백엔드가 다를 때.
+pub fn baton_allowed(from: &Side, to: &Side) -> bool {
+    if from.0 != to.0 {
+        return true;
+    }
+    to.1.is_some() && from.1 != to.1
 }
 
 #[cfg(test)]
@@ -212,6 +234,23 @@ mod tests {
         assert!(s.contains("- src/a.rs"));
         assert!(s.contains("git status"));
         assert!(!s.contains("Open team tasks"));
+    }
+
+    #[test]
+    fn baton_rule_compares_agent_and_backend() {
+        let cloud = |k: &str| (k.to_string(), None);
+        let local = |k: &str, m: &str| (k.to_string(), Some(m.to_string()));
+        assert!(baton_allowed(&cloud("claude"), &cloud("codex")));
+        // 같은 회사 클라우드 창끼리는 안 됨(계정 돌려쓰기 방지)
+        assert!(!baton_allowed(&cloud("claude"), &cloud("claude")));
+        // 클라우드 → 같은 에이전트의 로컬 창은 됨
+        assert!(baton_allowed(
+            &cloud("claude"),
+            &local("claude", "qwen3:8b")
+        ));
+        // 로컬 → 같은 모델 로컬은 의미 없음, 로컬 → 클라우드 같은 회사도 안 됨
+        assert!(!baton_allowed(&local("claude", "q"), &local("claude", "q")));
+        assert!(!baton_allowed(&local("claude", "q"), &cloud("claude")));
     }
 
     #[test]

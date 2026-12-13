@@ -491,9 +491,29 @@ fn agent_kinds() -> Value {
     Value::Array(
         det.manifests()
             .iter()
-            .map(|m| json!({"kind": m.kind, "display": m.display, "launch": m.launch}))
+            .map(|m| {
+                let prog = m.launch.split_whitespace().next().unwrap_or_default();
+                json!({"kind": m.kind, "display": m.display, "launch": m.launch, "installed": on_path(prog)})
+            })
             .collect(),
     )
+}
+
+/// 실행 파일이 PATH에 있는지(표시용: 설치 안 된 에이전트를 뒤로 보내고 표시한다).
+fn on_path(prog: &str) -> bool {
+    if prog.is_empty() {
+        return false;
+    }
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let exts: &[&str] = if cfg!(windows) {
+        &[".exe", ".cmd", ".bat", ".ps1"]
+    } else {
+        &[""]
+    };
+    std::env::split_paths(&path)
+        .any(|d| exts.iter().any(|e| d.join(format!("{prog}{e}")).is_file()))
 }
 
 #[tauri::command]

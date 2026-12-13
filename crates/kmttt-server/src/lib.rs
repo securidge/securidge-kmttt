@@ -12,6 +12,7 @@ mod filters;
 mod hookwatch;
 mod learn;
 mod listener;
+pub mod local;
 mod notify_audit;
 mod panes;
 mod persist;
@@ -48,6 +49,19 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+/// 에이전트 자체 승인·격리를 건너뛰는 실행 옵션인지.
+pub fn launch_skips_approvals(args: &str) -> bool {
+    args.split_whitespace().any(|a| {
+        matches!(
+            a,
+            "--yolo"
+                | "--dangerously-bypass-approvals-and-sandbox"
+                | "--dangerously-skip-permissions"
+                | "--full-auto"
+        ) || a.starts_with("--permission-mode=bypass")
+    }) || args.contains("--permission-mode bypassPermissions")
 }
 
 pub mod egress_log {
@@ -627,6 +641,28 @@ impl Server {
             .map(|p| p.cfg.action_policy.clone())
             .unwrap_or_default();
         let new_ap = policy.action_policy.clone();
+        let old_launch = self
+            .policy
+            .lock()
+            .map(|p| p.cfg.launch.clone())
+            .unwrap_or_default();
+        // 승인을 건너뛰는 실행 옵션이 새로 켜지면 보안 기록에 남긴다(조용히 약해지지 않게).
+        for (kind, args) in &policy.launch.args {
+            let risky = launch_skips_approvals(args);
+            let was = old_launch
+                .args
+                .get(kind)
+                .is_some_and(|a| launch_skips_approvals(a));
+            if risky && !was {
+                self.security_event(
+                    Severity::Notice,
+                    "launch.skip_approvals",
+                    "user",
+                    "",
+                    &format!("{kind} now starts with \"{args}\": the agent's own approval prompts are skipped; KMttt hooks and the action policy still apply"),
+                );
+            }
+        }
         *self.policy.lock().map_err(|_| anyhow::anyhow!("lock"))? =
             PolicyEngine::new(policy).with_user_packs(&paths::rules_dir());
         if old_ap.mode != new_ap.mode

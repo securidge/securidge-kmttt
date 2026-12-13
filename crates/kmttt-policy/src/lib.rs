@@ -136,6 +136,7 @@ pub fn classify_action(action: &str) -> ActionClass {
         | "account.pane"
         | "baton.summary"
         | "baton.send"
+        | "local.detect"
         | "client.attach"
         | "client.viewport"
         | "pane.redraw"
@@ -307,6 +308,38 @@ pub struct PolicyConfig {
     pub identify: IdentifyPolicy,
     /// 에이전트 행동 정책 엔진(행동 분류 + 룰 팩 점수)
     pub action_policy: pack::ActionPolicyConfig,
+    /// 에이전트 실행 명령에 붙이는 옵션. 에이전트가 이 파일을 쓸 수 없으므로(자기 보호) 여기에 둔다.
+    pub launch: LaunchPolicy,
+}
+
+/// `[launch]`: 에이전트 종류별로 실행 명령 뒤에 붙일 옵션.
+///
+/// 예: `args = { codex = "--yolo" }`. 셸에 그대로 입력되므로 옵션 글자만 받는다
+/// (`;`, `&`, `|`, `$`, 따옴표, 괄호, 줄바꿈 등은 거부).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct LaunchPolicy {
+    pub args: std::collections::BTreeMap<String, String>,
+}
+
+impl LaunchPolicy {
+    /// 옵션 문자열이 셸에 안전한지(옵션·값에 흔히 쓰는 글자만).
+    pub fn safe_args(a: &str) -> bool {
+        a.len() <= 300
+            && a.chars().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || matches!(c, ' ' | '-' | '_' | '=' | '.' | ',' | '/' | ':' | '+' | '@')
+            })
+    }
+
+    /// 종류별 추가 옵션(앞뒤 공백 제거, 없으면 빈 문자열).
+    pub fn args_for(&self, kind: &str) -> String {
+        self.args
+            .get(kind)
+            .map(|a| a.trim().to_string())
+            .filter(|a| Self::safe_args(a))
+            .unwrap_or_default()
+    }
 }
 
 /// 호출자 식별 보정.
@@ -340,6 +373,12 @@ impl PolicyConfig {
             (1..=4).contains(&cfg.action_policy.strictness),
             "action_policy.strictness must be 1-4"
         );
+        for (k, a) in &cfg.launch.args {
+            anyhow::ensure!(
+                LaunchPolicy::safe_args(a),
+                "launch.args.{k}: only letters, digits, spaces and - _ = . , / : + @ are allowed"
+            );
+        }
         Ok(cfg)
     }
 

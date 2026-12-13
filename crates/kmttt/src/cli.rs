@@ -307,7 +307,15 @@ pub enum AgentCmd {
         kind: String,
         #[arg(long)]
         pane: Option<String>,
+        /// 로컬 모델 서버 주소(http://127.0.0.1:PORT). --model과 함께 쓴다.
+        #[arg(long, requires = "model")]
+        local: Option<String>,
+        /// 로컬 모델 이름(`kmttt agent local`로 확인)
+        #[arg(long, requires = "local")]
+        model: Option<String>,
     },
+    /// 이 PC의 로컬 모델 서버(Ollama, LM Studio, llama.cpp 등) 찾기
+    Local,
     /// 프롬프트 보내기
     Prompt {
         target: String,

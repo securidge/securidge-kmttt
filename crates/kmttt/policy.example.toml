@@ -108,3 +108,10 @@ score_threshold = 5
 # A pack has [pack] id/description/version and [[rule]] entries with
 # id, capability, severity, strictness, title_ko, title_en and [[rule.test]] cases.
 # A pack whose tests fail is not loaded and is reported in the Control tab.
+
+# Options typed after the agent's launch command when KMttt starts it (desktop: Settings > Agents).
+# Only letters, digits, spaces and - _ = . , / : + @ are allowed. Agents cannot edit this file.
+# "--yolo" (Codex) and "--dangerously-skip-permissions" (Claude Code) skip the agent's own approvals;
+# KMttt hooks and the action policy still apply. Turning one on is recorded as launch.skip_approvals.
+# [launch]
+# args = { claude = "--model sonnet", codex = "--yolo" }

@@ -95,8 +95,13 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("agent.list", "List detected agents", ""),
     (
         "agent.start",
-        "Start an agent in an idle shell pane",
-        "name, kind, pane",
+        "Start an agent in an idle shell pane (waits for the shell prompt first); backend {url, model, server} runs Claude Code or Codex on a local model server at 127.0.0.1",
+        "name, kind, pane, account?, backend?",
+    ),
+    (
+        "local.detect",
+        "Find local model servers on 127.0.0.1 (ports 11434, 1234, 8080 and local_llm.extra); people only",
+        "",
     ),
     (
         "agent.prompt",

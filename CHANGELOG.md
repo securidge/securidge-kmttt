@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.0 — 2026-12-14
+
+- 에이전트를 고르면 바로 실행됩니다: 첫 실행 안내에서 고른 에이전트가 빈 셸로 남던 문제를 고쳤습니다(방금 만든 창 대신 다른 창을 가리키거나, 셸이 뜨기 전에 명령을 입력해 버려지던 두 원인). 이제 서버가 셸 프롬프트를 기다렸다가 `claude`·`codex`를 입력합니다 / Picking an agent now starts it: the first-run setup no longer leaves an empty shell (it pointed at the wrong pane or typed the command before the shell was ready). The server now waits for the shell prompt before typing `claude` or `codex`
+- 셸 창 머리의 [▶ Claude]·[▶ Codex]로 한 번에 시작하고, 새 워크스페이스에서 바로 시작할 에이전트를 고릅니다(기본 Claude Code) / Start an agent with one click from a shell pane's header ([▶ Claude], [▶ Codex]); new workspaces can start an agent right away (Claude Code by default)
+- [설정] > 에이전트: 실행 명령 뒤에 붙일 옵션과 *승인 없이 실행(위험)*(`--dangerously-skip-permissions`, Codex `--yolo`). 기본은 꺼짐이며, policy.toml에 저장되어 에이전트가 고칠 수 없고, 켤 때 한 번 더 묻고 감사 로그에 남깁니다 / Settings > Agents: options for the launch command and *Start without approvals (risky)* (`--dangerously-skip-permissions`, Codex `--yolo`). Off by default, stored in policy.toml (agents cannot change it), confirmed again and recorded in the audit log when turned on
+- 로컬 모델: 이 PC에서 켜 둔 Ollama·LM Studio·llama.cpp·Strata 서버를 127.0.0.1에서 찾아, Claude Code·Codex를 그 모델로 시작합니다(그 명령에만 적용, 사용자 설정은 그대로). 창 머리에 로컬 배지, 같은 서버를 여러 창이 쓰면 경고. KMttt는 모델을 받거나 실행하지 않습니다 / Local models: find Ollama, LM Studio, llama.cpp or Strata servers already running on 127.0.0.1 and start Claude Code or Codex on them (for that command only; your settings are untouched). Local badge in the pane header, with a warning when panes share a server. KMttt does not download or run models
+- 작업 넘기기가 같은 에이전트의 로컬 모델 창으로도 갑니다. 같은 회사의 클라우드 창끼리는 계속 막습니다 / Handoff can go to a local-model pane of the same agent; same-vendor cloud panes stay blocked
+- 감사 로그의 도구 호출과 에이전트 시작 기록에 백엔드(클라우드/로컬)와 모델 이름이 남습니다 / Tool calls and agent starts in the audit log record the backend (cloud or local) and model
+- 명령줄: `kmttt agent local`, `kmttt agent start NAME --kind claude --local URL --model M` / CLI: `kmttt agent local`, `kmttt agent start NAME --kind claude --local URL --model M`
+
+자세한 내용은 [릴리스 노트](docs/releases/v1.6.0.md)를 보세요. See the [release notes](docs/releases/v1.6.0.md).
+
 ## 1.5.3 — 2026-12-12
 
 - 보안: 충돌 레이더가 에이전트 작업 폴더에서 git을 실행할 때 저장소 설정(`.git/config`의 `core.fsmonitor`, `.gitattributes`의 clean 필터)에 적힌 프로그램을 실행할 수 있던 문제를 고쳤습니다. 레이더는 서버 권한(격리 밖)으로 30초마다 돌기 때문에, 이 설정을 바꾼 에이전트가 격리·행동 정책·승인을 거치지 않고 명령을 실행할 수 있었습니다. 이제 fsmonitor를 끄고 `git status` 대신 필터를 부르지 않는 명령으로 바뀐 파일을 모읍니다 / Security: the conflict radar could run programs named in repository config (`core.fsmonitor` in `.git/config`, clean filters in `.gitattributes`) when it ran git in an agent's folder. The radar runs with server rights (outside the sandbox) every 30 seconds, so an agent that changed this config could run commands without isolation, the action policy or approvals. fsmonitor is now off and changed files are collected without `git status`, using commands that do not run filters

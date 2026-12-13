@@ -584,3 +584,9 @@ button.kb-card { cursor: pointer; }
 .pal-kind { flex: none; font-size: var(--fs-sm); color: var(--muted); border: var(--bw) solid var(--line-strong); border-radius: var(--r-pill); padding: 0 var(--sp-3); }
 .pal-kind.pk-pane { color: var(--accent); border-color: var(--accent); }
 .pal-item .keys { flex: none; }
+/* 1.6.0: 에이전트 실행 창의 접는 칸, 로컬 백엔드 배지 */
+.ag-more { margin: var(--sp-3) 0; }
+.ag-more > summary { cursor: pointer; color: var(--muted); padding: 4px 0; min-height: 24px; }
+.ag-more[open] > summary { margin-bottom: var(--sp-3); }
+.ph-local { font-variant-numeric: tabular-nums; }
+.ag-more:not([open]) > :not(summary) { display: none; }

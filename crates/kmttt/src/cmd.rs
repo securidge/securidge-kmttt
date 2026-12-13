@@ -230,7 +230,17 @@ async fn dispatch(a: Cli) -> Result<i32> {
         Cmd::Agent(ag) => {
             let v = match ag {
                 AgentCmd::List => call(&s, "agent.list", json!({})).await?,
-                AgentCmd::Start { name, kind, pane } => call(&s, "agent.start", json!({"name": name, "kind": kind, "pane": opt(&pane)})).await?,
+                AgentCmd::Start { name, kind, pane, local, model } => {
+                    let backend = match (local, model) {
+                        (Some(url), Some(model)) => {
+                            let server = if url.ends_with(":11434") { "ollama" } else if url.ends_with(":1234") { "lmstudio" } else { "local" };
+                            json!({"url": url, "model": model, "server": server})
+                        }
+                        _ => serde_json::Value::Null,
+                    };
+                    call(&s, "agent.start", json!({"name": name, "kind": kind, "pane": opt(&pane), "backend": backend})).await?
+                }
+                AgentCmd::Local => call(&s, "local.detect", json!({})).await?,
                 AgentCmd::Prompt { target, text, wait, timeout, force } => {
                     call(&s, "agent.prompt", json!({"target": target, "text": unescape(&text), "wait": wait, "timeout_ms": timeout, "force": force})).await?
                 }

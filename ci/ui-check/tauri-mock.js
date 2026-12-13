@@ -31,6 +31,23 @@
       if (scen.states && scen.states[p.id]) p.agent.state = scen.states[p.id];
     }
   }
+  // 1.6.0: 로컬 모델 서버로 돈 창(같은 서버 두 창 → 혼잡 경고), 셸만 있는 창(빠른 실행 버튼)
+  if (scen.local) {
+    for (const id of ["w1:p3", "w1:p4"]) {
+      const p = snap.panes.find((x) => x.id === id);
+      if (p && p.agent) p.backend = { url: "http://127.0.0.1:11434", model: "qwen3.8-flash-next:q2", server: "ollama" };
+    }
+  }
+  if (scen.shellPane) {
+    const p = snap.panes.find((x) => x.id === scen.shellPane);
+    if (p) {
+      delete p.agent;
+      delete p.protection;
+      delete p.account;
+      delete p.program_status;
+      delete p.flow_states;
+    }
+  }
   if (scen.focus) snap.workspaces.forEach((w) => w.tabs.forEach((tb) => (tb.focus = scen.focus)));
 
   // kmttt-core layout::compute와 같은 계산(나뉜 두 쪽 사이 1칸 경계선)
@@ -142,6 +159,13 @@
     "account.list": () => U.fix.accounts.concat([{ agent: "claude", name: "work-team", status: { logged_in: true } }, { agent: "claude", name: "personal", status: { logged_in: false } }]),
     "tasks.board": () => U.fix.tasks,
     "profile.list": () => U.fix.profiles,
+    "local.detect": () => ({
+      enabled: true,
+      servers: [
+        { url: "http://127.0.0.1:11434", port: 11434, server: "ollama", models: ["qwen3.8-flash-next:q2", "gpt-oss:20b"] },
+        { url: "http://127.0.0.1:8080", port: 8080, server: "local", models: ["Qwen3.8-Flash-Next-IQ3_S"] },
+      ],
+    }),
     "audit.status": () => ({ ok: true, records: U.fix.control.integrity.records }),
   };
   const CMD = {

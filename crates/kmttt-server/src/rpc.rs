@@ -888,6 +888,20 @@ pub async fn call(
                 .map_err(|_| RpcError::internal("tasks"))
         }
         "account.list" => Ok(server.accounts_list()),
+        "local.detect" => {
+            let (on, extra) = server
+                .cfg
+                .read()
+                .map(|c| (c.local_llm.detect, c.local_llm.extra.clone()))
+                .unwrap_or((true, Vec::new()));
+            if !on {
+                return Ok(json!({"enabled": false, "servers": []}));
+            }
+            let found = tokio::task::spawn_blocking(move || crate::local::detect(&extra))
+                .await
+                .map_err(|_| RpcError::internal("detect"))?;
+            Ok(json!({"enabled": true, "servers": found}))
+        }
         "account.add" | "account.remove" | "account.pane" => {
             // 계정은 사람만 바꾼다. 자동 전환은 없다.
             if conn.caller != Caller::User {
@@ -1085,8 +1099,54 @@ async fn agent_start(server: &Arc<Server>, pane: &str, p: &Value) -> Result<Valu
         .lock()
         .ok()
         .and_then(|pol| pol.cfg.sandbox.per_agent.get(&kind).cloned());
+    // 로컬 백엔드(사람이 고른 127.0.0.1 서버). 주소·모델 이름은 여기서 다시 검사한다.
+    let backend: Option<kmttt_proto::LocalBackend> = match p.get("backend") {
+        Some(v) if !v.is_null() => {
+            let mut b: kmttt_proto::LocalBackend = serde_json::from_value(v.clone())
+                .map_err(|e| RpcError::invalid_params(format!("backend: {e}")))?;
+            b.url = crate::local::normalize_url(&b.url).map_err(RpcError::invalid_params)?;
+            if !crate::local::valid_model(&b.model) {
+                return Err(RpcError::invalid_params("backend: bad model name"));
+            }
+            if !matches!(b.server.as_str(), "ollama" | "lmstudio" | "local") {
+                b.server = "local".into();
+            }
+            Some(b)
+        }
+        _ => None,
+    };
+    // 사람이 policy.toml [launch]에 적은 추가 옵션(예: codex --yolo).
+    let extra = server
+        .policy
+        .lock()
+        .map(|pol| pol.cfg.launch.args_for(&kind))
+        .unwrap_or_default();
     let launch = windows_cmd_shim(&launch);
+    let launch = if extra.is_empty() {
+        launch
+    } else {
+        format!("{launch} {extra}")
+    };
+    let launch = match &backend {
+        Some(b) => {
+            let sh = crate::local::shell_kind(&server.shell().0);
+            crate::local::launch_line(&kind, &launch, b, sh).map_err(RpcError::invalid_params)?
+        }
+        None => launch,
+    };
     let mut line = launch.clone();
+    // 로컬 백엔드 줄은 환경변수 설정이 앞에 붙어 있어 에이전트별 격리 래퍼로 다시 감쌀 수 없다.
+    // 조용히 격리를 빼지 않고 거절한다(창 자체를 그 격리 프로필로 열면 된다).
+    if backend.is_some() && kind == "claude" {
+        if let Some(prof) = per_agent.as_deref().and_then(|x| Profile::parse(x).ok()) {
+            if prof != Profile::None && prof != pane_profile {
+                return Err(RpcError::invalid_params(format!(
+                    "sandbox.per_agent.claude = \"{}\" cannot wrap a local-backend start; open the pane with that isolation profile instead",
+                    prof.as_str()
+                )));
+            }
+        }
+    }
     if let Some(prof) = per_agent.and_then(|x| Profile::parse(&x).ok()) {
         if prof != Profile::None && prof != pane_profile {
             let mut parts = launch.split_whitespace().map(String::from);
@@ -1125,17 +1185,39 @@ async fn agent_start(server: &Arc<Server>, pane: &str, p: &Value) -> Result<Valu
             .unwrap_or("absent");
         (account.clone(), st.to_string())
     });
+    // 새로 만든 창은 셸이 프롬프트를 낼 때까지 기다린 뒤 입력한다. 셸이 뜨기 전에 쓴 글자는
+    // 셸(특히 Windows PowerShell)이 버릴 수 있어, 에이전트를 골라도 빈 셸만 남는 일이 있었다.
+    server.wait_shell_ready(pane).await;
     server
         .write_pane(pane, format!("{line}\r").as_bytes())
         .map_err(err)?;
+    let mut sharing = 0usize;
     if let Ok(mut st) = server.st.lock() {
         if let Some(pn) = st.panes.get_mut(pane) {
             pn.alias = Some(name.clone());
             pn.account = account_state;
+            pn.backend = backend.clone();
+        }
+        if let Some(b) = &backend {
+            sharing = st
+                .panes
+                .values()
+                .filter(|x| x.id != pane && x.backend.as_ref().is_some_and(|y| y.url == b.url))
+                .count();
         }
     }
+    server.emit(
+        "agent.started",
+        pane,
+        json!({"name": name, "kind": kind, "backend": match &backend {
+            Some(b) => json!({"kind": "local", "url": b.url, "model": b.model, "server": b.server}),
+            None => json!({"kind": "cloud"}),
+        }}),
+    );
     server.push_snapshot(true);
-    Ok(json!({"pane": pane, "name": name, "kind": kind, "command": line}))
+    Ok(
+        json!({"pane": pane, "name": name, "kind": kind, "command": line, "backend": backend, "sharing": sharing}),
+    )
 }
 
 /// 창의 에이전트에 로그인·로그아웃을 요청한다. Claude는 실행 중인 세션에 `/login`·`/logout`을 보내고,
@@ -1701,10 +1783,20 @@ async fn hook_event(server: &Arc<Server>, conn: &Conn, p: &Value) -> Result<Valu
             }
         }
     }
+    // 기록에 어느 백엔드(클라우드/로컬 모델)가 행동했는지 남긴다.
+    let backend = server
+        .st
+        .lock()
+        .ok()
+        .and_then(|st| st.panes.get(&pane).and_then(|x| x.backend.clone()));
+    let backend_v = match &backend {
+        Some(b) => json!({"kind": "local", "url": b.url, "model": b.model}),
+        None => json!({"kind": "cloud"}),
+    };
     server.emit(
         "hook.tool",
         &pane,
-        json!({"agent": agent, "event": event, "tool": tool, "summary": summary, "decision": decision, "reason": reason}),
+        json!({"agent": agent, "event": event, "tool": tool, "summary": summary, "decision": decision, "reason": reason, "backend": backend_v}),
     );
     server.push_snapshot(false);
     let allowed = !decision.ends_with("deny");

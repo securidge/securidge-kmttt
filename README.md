@@ -20,6 +20,8 @@ If KMttt helps you, consider [sponsoring its development](https://github.com/spo
 
 **Desktop screen (1.5.1).** Narrow windows keep the approval request text, the pane close and enlarge buttons and the waiting-agents chip visible (pane header indicators fold into a new ⋯ menu). New: interface text size 90-150% separate from the terminal font, the command palette jumps to panes and workspaces by name, and Ctrl+Shift+J goes to the next agent waiting for input or approval.
 
+**One-click agents and local models (1.6.0).** A shell pane offers [▶ Claude] and [▶ Codex]; KMttt waits for the shell prompt and types the command, and the first-run setup and new workspaces start the chosen agent right away. Claude Code and Codex can also run on a model server already running on this PC (Ollama, LM Studio, llama.cpp, Strata): KMttt finds it on 127.0.0.1, sets the backend for that one command, shows a local badge (with a warning when panes share one server), lets a handoff go to a local-model pane and records the backend and model in the audit log. KMttt does not download or run models.
+
 **Agent awareness.** Five states (`working`, `blocked`, `done`, `idle`, `unknown`), worked out from the foreground process and the bottom of the screen using TOML manifests that you can replace. Hook signals override screen guesses. `kmttt agent explain` shows the evidence behind a state.
 
 **Security controls**

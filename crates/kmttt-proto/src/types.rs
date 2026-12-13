@@ -146,6 +146,19 @@ pub struct PaneInfo {
     /// 프로그램이 OSC 7501로 알린 상태(state, id, kind, progress, app, title, msg)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program_status: Option<serde_json::Value>,
+    /// 이 창의 에이전트가 쓰는 로컬 모델 서버(클라우드면 None)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend: Option<LocalBackend>,
+}
+
+/// 에이전트 창이 연결된 로컬 모델 서버(127.0.0.1의 OpenAI·Anthropic 호환 API).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LocalBackend {
+    /// 예: http://127.0.0.1:11434
+    pub url: String,
+    pub model: String,
+    /// 서버 이름 추정(ollama, lmstudio, local). 표시에만 쓴다.
+    pub server: String,
 }
 
 /// 창 하나의 보호 수준과 점검표.

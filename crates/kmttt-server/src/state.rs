@@ -81,6 +81,10 @@ pub struct Pane {
     pub proj_applied: Option<(String, u32)>,
     /// 이 창에서 시작한 에이전트의 계정 프로필(이름, 그 폴더의 훅 상태). 기본 계정이면 None.
     pub account: Option<(String, String)>,
+    /// 이 창에서 로컬 백엔드로 시작한 에이전트의 서버·모델. 에이전트가 끝나면 표시하지 않는다.
+    pub backend: Option<LocalBackend>,
+    /// 창을 만든 시각(셸 준비 대기용)
+    pub born: Instant,
 }
 
 /// 보호 수준 계산에 필요한 설정 요약.
@@ -452,6 +456,7 @@ impl State {
                 }
                 v
             }),
+            backend: p.agent.as_ref().and(p.backend.clone()),
             learning: match (&p.project, &p.agent) {
                 (Some(h), Some(a)) => self
                     .learn

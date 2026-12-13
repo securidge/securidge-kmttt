@@ -34,7 +34,8 @@ const LANGS = ["ko", "en"];
 const THEMES = QUICK ? ["dark"] : ["dark", "light"];
 const DPRS = QUICK ? [1] : [1, 1.5];
 const SCALES = CONF.uiScale ? [1, 1.5] : [1];
-const SETTINGS_TABS = ["general", "policy", "sandbox", "ledger", "connection"];
+// 화면의 설정 탭 순서와 같아야 한다(desktop/ui/app.js dlgSettings의 panes).
+const SETTINGS_TABS = ["general", "agents", "policy", "action", "sandbox", "ledger", "connection"];
 
 // 시나리오: scen은 Tauri 대역에 넘기는 값, act는 화면 조작, expect는 검사에 알려 줄 기대.
 const S_MAIN = { approvals: true };
@@ -51,6 +52,10 @@ const SCENARIOS = [
   ...SETTINGS_TABS.map((tab, i) => ({ id: "settings-" + tab, scen: {}, act: { settings: i }, expect: { modal: true } })),
   { id: "tokens", scen: {}, act: { tokens: true }, expect: { waitChip: true } },
   { id: "palette", scen: {}, act: { palette: true }, expect: { modal: true } },
+  // 1.6.0: 에이전트 실행 창(로컬 모델 선택), 로컬 모델 창 배지, 셸 창의 빠른 실행 버튼
+  { id: "start-agent", scen: {}, act: { startAgent: true }, expect: { modal: true } },
+  { id: "local-backend", scen: { local: true, approvals: true }, expect: { approvalBand: true, waitChip: true } },
+  { id: "shell-pane", scen: { shellPane: "w1:p4", approvals: true }, expect: { approvalBand: true, waitChip: true } },
   { id: "pane-head-300", scen: { approvals: true, leftPx: 300, focus: "w1:p1" }, sizes: [[1360, 860], [1920, 1080]], expect: { approvalBand: true, waitChip: true } },
   { id: "pane-head-420", scen: { approvals: true, leftPx: 420, focus: "w1:p1" }, sizes: [[1360, 860], [1920, 1080]], expect: { approvalBand: true, waitChip: true } },
   { id: "pane-head-600", scen: { approvals: true, leftPx: 600, focus: "w1:p1" }, sizes: [[1360, 860], [1920, 1080]], expect: { approvalBand: true, waitChip: true } },
@@ -89,6 +94,11 @@ async function openScenario(page, sc, combo) {
     await page.locator(".modal .set-tabs button").nth(a.settings).click();
   }
   if (a.tokens) await page.locator("#tokbtn").click();
+  if (a.startAgent) {
+    await page.keyboard.press("Control+Shift+KeyA");
+    await page.waitForSelector(".modal select");
+    await page.waitForTimeout(400);
+  }
   if (a.palette) {
     await page.keyboard.press("Control+Shift+KeyP");
     await page.waitForSelector(".modal .pal-list");
@@ -160,6 +170,10 @@ const SHOT_LIST = [
   { file: "settings-general", size: [1360, 860], sc: "settings-general" },
   { file: "palette", size: [1360, 860], sc: "palette" },
   { file: "tokens", size: [1360, 860], sc: "tokens" },
+  { file: "start-agent", size: [1360, 860], sc: "start-agent" },
+  { file: "local-backend", size: [1360, 860], sc: "local-backend" },
+  { file: "shell-pane", size: [1360, 860], sc: "shell-pane" },
+  { file: "settings-agents", size: [1360, 860], sc: "settings-agents" },
 ];
 async function shots(browser, dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -235,6 +249,29 @@ async function featureChecks(browser) {
   await page.locator('.pane[data-pane="w1:p1"] .ph-more').click();
   const menu = await page.locator(".ctxmenu").innerText().catch(() => "");
   if (!/Protection|Session flow/.test(menu)) bad.push("C4: the ⋯ menu does not list folded indicators: " + menu.slice(0, 80));
+  // 1.6.0 L1: 셸만 있는 창의 [▶ Claude]는 그 창에서 바로 claude를 시작한다.
+  await openScenario(page, SCENARIOS.find((x) => x.id === "shell-pane"), { lang: "en", theme: "dark", scale: 1 });
+  await calls();
+  await page.locator('.pane[data-pane="w1:p4"] .ph-quick').first().click();
+  await page.waitForTimeout(300);
+  const qs = (await calls()).filter((c) => c.startsWith("rpc:agent.start"));
+  if (!qs.some((c) => c.includes('"kind":"claude"') && c.includes('"pane":"w1:p4"'))) bad.push("L1: [▶ Claude] on a shell pane did not start claude there: " + qs.join(" | "));
+  // 1.6.0 L2: 실행 창의 기본값은 클라우드(backend 없음), 로컬 모델을 고르면 backend가 붙는다.
+  const startWith = async (pick) => {
+    await page.keyboard.press("Control+Shift+KeyA");
+    await page.waitForSelector(".modal select");
+    await page.waitForTimeout(400);
+    const sels = page.locator(".modal select");
+    if (pick != null) await sels.nth(1).selectOption(String(pick));
+    await calls();
+    await page.locator(".modal .btn.primary").click();
+    await page.waitForTimeout(400);
+    return (await calls()).filter((c) => c.startsWith("rpc:agent.start")).join(" ");
+  };
+  const cloud = await startWith(null);
+  if (!cloud || /"backend":\{/.test(cloud)) bad.push("L2: the default (cloud) start sent a local backend: " + cloud);
+  const local = await startWith(0);
+  if (!/"backend":\{"url":"http:\/\/127.0.0.1:11434","model":"qwen3.8-flash-next:q2"/.test(local)) bad.push("L2: picking a local model did not send it as the backend: " + local);
   await ctx.close();
   return bad;
 }
@@ -249,6 +286,7 @@ async function docShots(browser) {
     { file: "tokens.png", sc: "tokens" },
     { file: "pane-menu.png", sc: "pane-head-300", act: async (page) => page.locator('.pane[data-pane="w1:p1"] .ph-more').click() },
     { file: "palette.png", sc: "palette", act: async (page) => page.keyboard.type("codex") },
+    { file: "launch.png", sc: "start-agent" },
   ];
   for (const s of list) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 880 } });

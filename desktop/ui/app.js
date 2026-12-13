@@ -974,6 +974,10 @@
       if (cfs.length) badge.append(item(60, "⚠ " + t("cf.chip", { n: cfs.length }), "⚠ " + cfs.length, "chip chip-btn warn", cfs.map((c) => c.file).join("\n"), () => setView("control")));
       const ps = p.program_status;
       if (ps && ps.state === "blocked" && ps.kind === "auth") badge.append(item(55, t("ps.auth"), "🔑", "chip chip-btn bad", t("ps.auth.h"), () => dlgPaneAccount(p)));
+      if (p.backend) {
+        const n = localSharing(p.backend.url);
+        badge.append(item(48, "⌂ " + t("lb.chip", { m: oneLine(p.backend.model, 22) }) + (n > 1 ? " ⚠" : ""), "⌂ " + t("lb.short") + (n > 1 ? " ⚠" : ""), "chip ph-local" + (n > 1 ? " warn" : ""), t("lb.chip.h", { u: p.backend.url, m: p.backend.model }) + (n > 1 ? "\n" + t("lb.shared", { n }) : "")));
+      }
       if (p.agent.kind === "claude" || p.agent.kind === "codex") badge.append(item(40, p.account ? "👤 " + p.account : "👤", "👤", "chip chip-btn ph-acc", accName(p.account) + " · " + t("acc.chip.h"), () => dlgPaneAccount(p)));
       if (p.protection) {
         const lv = p.protection.level;
@@ -994,7 +998,14 @@
     } else {
       const nm = baseName(p.title || p.command || t("cc.shell")).slice(0, 40);
       badge.append(h("span", { class: "muted ph-name", text: nm, title: nm }));
-      badge.append(item(45, "▶ " + t("act.start_agent"), "▶", "mini primary", t("task.agent.h"), () => dlgStartAgent(id)));
+      // 한 번 눌러 바로 시작: 셸 프롬프트가 뜨면 claude / codex를 입력한다.
+      for (const k of QUICK_KINDS) {
+        const kd = S.kinds.find((x) => x.kind === k);
+        if (S.kinds.length && !kd) continue;
+        const nm2 = k === "claude" ? "Claude" : "Codex";
+        badge.append(item(k === "claude" ? 47 : 46, "▶ " + nm2, "▶" + nm2[0], "mini primary ph-quick", t("ag.quick.h", { a: kd ? kd.display : nm2 }), () => startAgentIn(k, id)));
+      }
+      badge.append(item(44, t("ag.other"), "⋯", "mini", t("task.agent.h"), () => dlgStartAgent(id)));
     }
     badge.append(h("span", { class: "grow" }));
     badge.title = t("move.head.h");
@@ -2612,10 +2623,20 @@
       const sp = paneInfo(src.value);
       const k = sp && sp.agent ? sp.agent.kind : "";
       clear(dst);
-      // 같은 회사(다른 계정 포함) 창은 목록에 넣지 않는다.
-      const others = agents().filter((p) => p.agent.kind !== k);
-      for (const p of others) dst.append(h("option", { value: p.id, text: agentLabel(p) + " · " + (KIND_VENDOR[p.agent.kind] || p.agent.kind) + " · " + t("state." + p.agent.state) }));
+      // 같은 회사의 클라우드 창(다른 계정 포함)은 넣지 않는다. 로컬 모델 창은 같은 회사여도 받을 수 있다.
+      const srcModel = sp && sp.backend ? sp.backend.model : null;
+      const okTarget = (p) => p.id !== src.value && (p.agent.kind !== k || (p.backend && p.backend.model !== srcModel));
+      for (const p of agents().filter(okTarget)) dst.append(h("option", { value: p.id, text: agentLabel(p) + " · " + (KIND_VENDOR[p.agent.kind] || p.agent.kind) + (p.backend ? " · " + t("lb.chip", { m: p.backend.model }) : "") + " · " + t("state." + p.agent.state) }));
       for (const nk of Object.keys(KIND_VENDOR).filter((x) => x !== k)) dst.append(h("option", { value: "new:" + nk, text: t("bt.new", { v: KIND_VENDOR[nk] }) }));
+      // 로컬 모델 서버가 켜져 있으면 "새 에이전트 + 로컬 모델"도 고를 수 있다.
+      detectLocal().then((servers) => {
+        localChoices(servers)
+          .filter((c) => c.backend.model !== srcModel)
+          .slice(0, 6)
+          .forEach((c) => {
+            for (const nk of Object.keys(KIND_VENDOR)) dst.append(h("option", { value: "local:" + nk + ":" + JSON.stringify(c.backend), text: t("bt.new_local", { v: KIND_VENDOR[nk], m: c.backend.model }) }));
+          });
+      });
       note.textContent = t("bt.rule");
       text.value = t("bt.loading");
       const r = await rpc("baton.summary", { from: src.value }).catch((e) => ({ error: errText(e) }));
@@ -2650,12 +2671,18 @@
     });
     if (!ok) return;
     let to = dst.value;
-    if (to.startsWith("new:")) {
-      const kind = to.slice(4);
+    if (to.startsWith("new:") || to.startsWith("local:")) {
+      let kind = to.slice(4);
+      let bk = null;
+      if (to.startsWith("local:")) {
+        const rest = to.slice(6);
+        kind = rest.slice(0, rest.indexOf(":"));
+        bk = JSON.parse(rest.slice(rest.indexOf(":") + 1));
+      }
       const r = await tryRpc("pane.split", { target: src.value, direction: "right", focus: true });
       if (!r) return;
       to = r.pane || focusedPane();
-      if (!(await tryRpc("agent.start", { kind, name: nextAgentName(kind), pane: to }))) return;
+      if (!(await startAgentIn(kind, to, { backend: bk }))) return;
       showToast(t("bt.starting"), "info");
       await rpc("agent.wait", { target: to, until: "idle,blocked", timeout_ms: 60000 }).catch(() => {});
     }
@@ -3295,18 +3322,27 @@
     );
     const label = h("input", { type: "text", maxlength: 60 });
     const prof = profileSelect("", true);
+    // 새 워크스페이스에서 바로 시작할 에이전트(기본: 지난번 고른 것). "셸만"이면 빈 터미널.
+    const kinds = await loadKinds().catch(() => []);
+    const agentSel = h("select", null, h("option", { value: "", text: t("ws.agent.none") }), kinds.filter((k) => QUICK_KINDS.includes(k.kind)).map((k) => h("option", { value: k.kind, text: k.display })));
+    agentSel.value = S.prefs.wsAgent != null ? S.prefs.wsAgent : S.prefs.lastKind && QUICK_KINDS.includes(S.prefs.lastKind) ? S.prefs.lastKind : "claude";
+    if (![...agentSel.options].some((o) => o.value === agentSel.value)) agentSel.value = "";
     const body = h(
       "div",
       null,
       field(t("ws.folder"), h("div", { class: "row" }, folder, browse), t("ws.folder.help")),
+      field(t("ws.agent"), agentSel, t("ws.agent.help")),
       field(t("ws.label"), label, t("ws.label.help")),
       field(t("ws.profile"), prof, t("profile.help")),
       strengthTable(),
     );
     const ok = await modal({ title: t("ws.title"), body, wide: true, buttons: [{ label: t("dlg.cancel"), value: false }, { label: t("dlg.create"), value: true, primary: true }] });
     if (!ok) return;
+    S.prefs.wsAgent = agentSel.value;
+    savePrefs();
     setView("terminal");
-    await tryRpc("workspace.create", { cwd: folder.value.trim() || null, label: label.value.trim() || null, profile: prof.value || null, focus: true });
+    const r = await tryRpc("workspace.create", { cwd: folder.value.trim() || null, label: label.value.trim() || null, profile: prof.value || null, focus: true });
+    if (r && r.pane && agentSel.value) await startAgentIn(agentSel.value, r.pane);
   }
 
   async function loadKinds() {
@@ -3324,6 +3360,40 @@
     }
     return pre + "-" + Date.now();
   }
+  // 한 번에 시작할 수 있는 에이전트(창 머리 빠른 실행·새 워크스페이스).
+  const QUICK_KINDS = ["claude", "codex"];
+  // 창에서 에이전트를 바로 시작한다. 서버가 셸 프롬프트가 뜰 때까지 기다린 뒤 실행 명령을 입력한다.
+  async function startAgentIn(kind, pane, opt) {
+    const o = opt || {};
+    const r = await tryRpc("agent.start", { kind, name: o.name || nextAgentName(kind), pane, account: o.account || undefined, backend: o.backend || undefined });
+    if (r) {
+      S.prefs.lastKind = kind;
+      savePrefs();
+      if (r.backend && r.sharing > 0) showToast(t("lb.shared", { n: r.sharing + 1 }), "info");
+    }
+    return r;
+  }
+  // 로컬 모델 서버(127.0.0.1) 찾기. 실행 창을 열 때만 묻는다(최대 약 1초).
+  async function detectLocal() {
+    const r = await rpc("local.detect", {}).catch(() => null);
+    S.local = r && r.servers ? r.servers : [];
+    return S.local;
+  }
+  const SERVER_NAME = { ollama: "Ollama", lmstudio: "LM Studio", local: "" };
+  function localChoices(servers) {
+    const out = [];
+    for (const sv of servers || []) {
+      for (const m of sv.models || []) {
+        const where = SERVER_NAME[sv.server] ? SERVER_NAME[sv.server] + " :" + sv.port : ":" + sv.port;
+        out.push({ backend: { url: sv.url, model: m, server: sv.server }, text: t("lb.option", { m, w: where }) });
+      }
+    }
+    return out;
+  }
+  function localSharing(url) {
+    return snap().panes.filter((p) => p.agent && p.backend && p.backend.url === url).length;
+  }
+
   async function dlgStartAgent(paneId) {
     const kinds = await loadKinds();
     const kind = h("select", null, kinds.map((k) => h("option", { value: k.kind, text: k.display + " (" + k.kind + ")" })));
@@ -3350,13 +3420,35 @@
     const whereSplit = h("input", { type: "radio", name: "where", value: "split", checked: !!busy || !target });
     const whereHere = h("input", { type: "radio", name: "where", value: "here", checked: !busy && !!target });
     const err = h("div", { class: "f-err" });
+    // 모델: 클라우드(기본) 또는 이 PC에서 켜 둔 로컬 모델 서버. 서버가 없으면 이 줄은 보이지 않는다.
+    const backend = h("select", null, h("option", { value: "", text: t("lb.cloud") }));
+    let choices = [];
+    const backendField = field(t("lb.field"), backend, t("lb.field.help"));
+    const bkNote = h("div", { class: "f-help" });
+    backendField.append(bkNote);
+    backendField.hidden = true;
+    const syncBackend = () => {
+      backendField.hidden = !choices.length || !QUICK_KINDS.includes(kind.value);
+      const c = backend.value === "" ? null : choices[Number(backend.value)];
+      const n = c ? localSharing(c.backend.url) : 0;
+      bkNote.textContent = c ? (n ? t("lb.shared", { n: n + 1 }) + " " : "") + t("lb.note") : "";
+    };
+    backend.addEventListener("change", syncBackend);
+    kind.addEventListener("change", syncBackend);
+    detectLocal().then((servers) => {
+      choices = localChoices(servers);
+      choices.forEach((c, i) => backend.append(h("option", { value: String(i), text: c.text })));
+      syncBackend();
+    });
+    const more = h("details", { class: "ag-more" }, h("summary", { text: t("ag.more") }), field(t("ag.name"), name, t("ag.name.help")), field(t("ag.account"), acct, t("ag.account.help")));
     const body = h(
       "div",
       null,
       field(t("ag.kind"), kind, t("ag.kind.help")),
-      field(t("ag.name"), name, t("ag.name.help")),
-      field(t("ag.account"), acct, t("ag.account.help")),
+      backendField,
       h("div", { class: "field" }, h("span", { class: "f-label", text: t("ag.where") }), h("label", { class: "radio" }, whereSplit, t("ag.where.split")), h("label", { class: "radio" }, whereHere, t("ag.where.here"))),
+      more,
+      h("p", { class: "f-help", text: t("ag.cmd_note") }),
       err,
     );
     const ok = await modal({
@@ -3390,7 +3482,8 @@
       pane = r.pane || focusedPane();
       made = true;
     }
-    const started = await tryRpc("agent.start", { kind: kind.value, name: name.value, pane, account: acct.value || undefined });
+    const c = backendField.hidden || backend.value === "" ? null : choices[Number(backend.value)];
+    const started = await startAgentIn(kind.value, pane, { name: name.value, account: acct.value, backend: c ? c.backend : null });
     // 시작하지 못했으면 이번에 새로 만든 빈 창은 닫아 되돌린다.
     if (!started && made) await rpc("pane.close", { pane }).catch(() => {});
   }
@@ -3973,7 +4066,61 @@
       fileNote("policy"),
       learnSection(),
     );
-    const panes = { general, policy, action, sandbox, ledger, connection };
+    // 에이전트: 실행 옵션(policy.toml [launch], 에이전트가 고칠 수 없음)과 로컬 모델 서버 감지
+    const la = (pol.launch && pol.launch.args) || {};
+    const BYPASS = { claude: "--dangerously-skip-permissions", codex: "--yolo" };
+    const SAFE_ARGS = /^[A-Za-z0-9 _=.,/:+@-]*$/;
+    const launchRow = (kind, display) => {
+      const cur = la[kind] || "";
+      const input = h("input", { type: "text", value: cur, placeholder: t("set.ag.args.ph"), spellcheck: "false" });
+      const skip = h("input", { type: "checkbox", checked: cur.split(/\s+/).includes(BYPASS[kind]) });
+      const bad = h("div", { class: "f-err" });
+      const save = () => {
+        const v = input.value.trim().replace(/\s+/g, " ");
+        bad.textContent = SAFE_ARGS.test(v) ? "" : t("set.ag.args.bad");
+        if (bad.textContent) return;
+        set("policy", ["launch", "args", kind], v || null);
+        const was = cur.split(/\s+/).includes(BYPASS[kind]);
+        if (v.split(" ").includes(BYPASS[kind]) && !was) weaker.push(t("set.ag.skip", { a: display }));
+      };
+      input.addEventListener("change", () => {
+        skip.checked = input.value.split(/\s+/).includes(BYPASS[kind]);
+        save();
+      });
+      skip.addEventListener("change", () => {
+        const parts = input.value.split(/\s+/).filter((x) => x && x !== BYPASS[kind]);
+        if (skip.checked) parts.unshift(BYPASS[kind]);
+        input.value = parts.join(" ");
+        save();
+      });
+      return h(
+        "div",
+        { class: "field" },
+        h("span", { class: "f-label", text: display }),
+        h("div", { class: "row" }, h("code", { class: "muted", text: kind }), input),
+        h("label", { class: "check" }, skip, t("set.ag.skip", { a: display }) + " (" + BYPASS[kind] + ")"),
+        h("span", { class: "f-help", text: t("set.ag.skip.help." + kind) }),
+        bad,
+      );
+    };
+    const ll = cfg.local_llm || { detect: true, extra: [] };
+    const extra = h("textarea", { rows: 2, placeholder: "http://127.0.0.1:8000", spellcheck: "false" });
+    extra.value = (ll.extra || []).join("\n");
+    extra.addEventListener("change", () => set("config", ["local_llm", "extra"], extra.value.split(/\s+/).map((x) => x.trim()).filter(Boolean)));
+    const agentsTab = h(
+      "div",
+      null,
+      h("p", { class: "f-help", text: t("set.ag.intro") }),
+      launchRow("claude", "Claude Code"),
+      launchRow("codex", "Codex"),
+      fileNote("policy"),
+      h("h4", { text: t("set.ag.local") }),
+      h("p", { class: "f-help", text: t("set.ag.local.intro") }),
+      chk(ll.detect !== false, t("set.ag.detect"), (v) => set("config", ["local_llm", "detect"], v)),
+      field(t("set.ag.extra"), extra, t("set.ag.extra.help")),
+      fileNote("config"),
+    );
+    const panes = { general, agents: agentsTab, policy, action, sandbox, ledger, connection };
     const tabsEl = h("div", { class: "set-tabs" });
     const content = h("div", { class: "set-content" });
     const show = (k) => {
@@ -4086,8 +4233,12 @@
     let lang = S.lang;
     let prof = defaultProfile() === "none" && !IS_WIN ? "restricted" : defaultProfile();
     let folder = "";
-    let kind = "";
+    // 첫 에이전트는 미리 골라 둔다(설치된 Claude Code → Codex 순). 고르지 않으려면 [건너뛰기].
     const kinds = await loadKinds();
+    const firstKind = QUICK_KINDS.find((k) => kinds.some((x) => x.kind === k && x.installed !== false)) || (kinds[0] ? kinds[0].kind : "");
+    let kind = firstKind;
+    // 3단계에서 만든 워크스페이스의 창. 4단계 에이전트는 이 창에서 시작한다.
+    let wizPane = null;
     while (i >= 1 && i <= steps) {
       const body = h("div", { class: "wizard" });
       body.append(h("div", { class: "muted", text: t("wz.step", { i, n: steps }) }));
@@ -4135,11 +4286,13 @@
           ),
         );
       } else if (i === 4) {
-        for (const k of kinds) {
+        const sorted = kinds.slice().sort((a, b) => (b.installed !== false) - (a.installed !== false));
+        for (const k of sorted) {
           const r = h("input", { type: "radio", name: "wk", checked: kind === k.kind });
           r.addEventListener("change", () => (kind = k.kind));
-          body.append(h("label", { class: "radio big" }, r, k.display));
+          body.append(h("label", { class: "radio big" }, r, k.display, k.installed === false ? h("span", { class: "muted small", text: " · " + t("wz.not_installed") }) : null));
         }
+        body.append(h("p", { class: "f-help", text: t("ag.cmd_note") }));
       }
       const v = await modal({
         title: t("wz.title"),
@@ -4168,10 +4321,16 @@
         }
       }
       if (i === 3 && folder.trim() && S.connected) {
-        await tryRpc("workspace.create", { cwd: folder.trim(), focus: true });
+        const r = await tryRpc("workspace.create", { cwd: folder.trim(), focus: true });
+        if (r && r.pane) wizPane = r.pane;
       }
       if (i === 4) {
-        if (v === "done" && kind && S.connected) await tryRpc("agent.start", { kind, name: nextAgentName(kind), pane: focusedPane() });
+        // 이전에는 화면 상태(스냅숏)가 늦게 와서 방금 만든 창이 아닌 다른 창을 고르거나, 셸이 뜨기 전에
+        // 명령을 입력해 빈 셸만 남는 일이 있었다. 3단계 창을 직접 쓰고, 서버가 프롬프트를 기다린 뒤 입력한다.
+        if (v === "done" && kind && S.connected) {
+          setView("terminal");
+          await startAgentIn(kind, wizPane || focusedPane());
+        }
         break;
       }
       i++;

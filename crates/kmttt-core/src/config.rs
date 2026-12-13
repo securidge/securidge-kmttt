@@ -19,6 +19,26 @@ pub struct Config {
     pub console: ConsoleConfig,
     /// 마스킹 규칙 추가·예외(kmttt-redact의 RedactConfig와 같은 모양)
     pub redact: toml::Table,
+    /// 로컬 모델 서버 감지(에이전트 실행 창을 열 때만 127.0.0.1을 묻는다)
+    pub local_llm: LocalLlmConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct LocalLlmConfig {
+    /// 끄면 에이전트 실행 창에 로컬 서버 목록이 나오지 않는다.
+    pub detect: bool,
+    /// 기본 포트(11434, 1234, 8080) 밖의 로컬 주소. http://127.0.0.1:PORT 또는 http://localhost:PORT만 쓴다.
+    pub extra: Vec<String>,
+}
+
+impl Default for LocalLlmConfig {
+    fn default() -> Self {
+        Self {
+            detect: true,
+            extra: Vec::new(),
+        }
+    }
 }
 
 impl Default for Config {
@@ -34,6 +54,7 @@ impl Default for Config {
             ledger: LedgerConfig::default(),
             console: ConsoleConfig::default(),
             redact: toml::Table::new(),
+            local_llm: LocalLlmConfig::default(),
         }
     }
 }
